@@ -28,7 +28,9 @@ export interface DeskView {
 
 export const escape = (value: string) => value.replace(/[&<>"']/g, char =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!);
-export const art = (name: string) => `${import.meta.env.BASE_URL}arte/${name}.webp`;
+const artManifest = document.getElementById('offline-art');
+const offlineArt: Record<string, string> = artManifest ? JSON.parse(artManifest.textContent ?? '{}') : {};
+export const art = (name: string) => offlineArt[name] ?? `${import.meta.env.BASE_URL}arte/${name}.webp`;
 const robot = () => `<img src="${art('robo')}" alt="" width="320" height="320">`;
 const main = (classes: string, content: string) => `<main id="conteudo" tabindex="-1" class="${classes}">${content}</main>`;
 const button = (label: string, action: string, style = 'secondary') =>

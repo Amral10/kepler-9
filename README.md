@@ -4,7 +4,7 @@ Você é o fiscal de uma estação espacial. Examine os documentos apresentados,
 
 ## Jogar
 
-No pacote extraído, abra `jogar/jogar.html` no navegador. Mantenha as pastas de arte e os arquivos da distribuição junto do HTML.
+No pacote extraído, abra `jogar/jogar.html` no navegador. O arquivo já inclui o jogo, o estilo e as artes e pode ser movido sozinho.
 
 Para desenvolver, use Node.js 20.19 ou posterior.
 
