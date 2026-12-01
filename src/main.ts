@@ -1,0 +1,358 @@
+import './style.css';
+import { makeQueue, missions, reasons, type Case, type DocumentKind, type Reason } from './cases.ts';
+import { approvedShift, availablePapers, compareFields, createShift, finishShift, initialCareer, nextCareer,
+  readSave, recordDecision, writeSave, type Career, type Decision, type Mode, type Shift, type Slot, type Verdict } from './game.ts';
+import { briefing, desk, home, levels, manual, report, timeLabel, type Evidence, type Reference, type Screen } from './view.ts';
+
+const app = document.querySelector<HTMLDivElement>('#app')!;
+function browserStorage(): Storage | undefined {
+  try {
+    return window.localStorage;
+  } catch {
+    return undefined;
+  }
+}
+
+const storage = browserStorage();
+const save = readSave(storage);
+let screen: Screen = save.shift ? (save.shift.end ? 'report' : 'desk') : 'home';
+let queue: Case[] = save.shift ? makeQueue(save.shift.mode, save.shift.index, save.shift.seed) : [];
+let pending: { mode: Mode; index: number; career: Career; seed: number } | null = null;
+let reference: Reference = 'rules';
+let noteCaseId: string | null = null;
+let selected: Evidence | null = null;
+let comparison = '';
+let armed: Verdict | null = null;
+let stamped: Verdict | null = null;
+let reason: Reason | '' = '';
+let last: Decision | null = save.shift?.decisions.at(-1) ?? null;
+let drag: { kind: 'paper'; paper: DocumentKind } | { kind: 'stamp'; stamp: Verdict } | null = null;
+let storageAvailable = !!storage;
+
+const newSeed = () => Math.floor(Math.random() * 2 ** 32);
+const currentCase = () => save.shift && queue[save.shift.decisions.length];
+
+function store() {
+  storageAvailable = writeSave(storage, save);
+}
+
+function clearInspection() {
+  reference = 'rules';
+  noteCaseId = null;
+  selected = null;
+  comparison = '';
+  armed = null;
+  stamped = null;
+  reason = '';
+}
+
+function afterFinish(shift: Shift) {
+  if (shift.mode === 'campaign' && shift.index === save.career.next && approvedShift(shift, queue.length)) {
+    save.career = nextCareer(shift);
+  }
+  store();
+  if (screen === 'desk') navigate('report');
+}
+
+function checkTime() {
+  const shift = save.shift;
+  if (!shift || shift.end) return;
+  const seconds = Math.max(0, Math.ceil((shift.deadline - Date.now()) / 1000));
+  if (seconds <= 0) {
+    finishShift(shift, 'time', queue.length);
+    afterFinish(shift);
+    return;
+  }
+  const clock = app.querySelector('#clock');
+  if (clock) {
+    clock.textContent = timeLabel(seconds);
+    clock.classList.toggle('urgent', seconds <= 60);
+  }
+}
+
+function paint(focus?: string) {
+  const active = document.activeElement as HTMLElement | null;
+  const dataset = active && app.contains(active) ? Object.entries(active.dataset).find(([key]) =>
+    ['action', 'evidence', 'reference', 'stamp', 'open', 'return'].includes(key)) : undefined;
+  const previousMenu = app.querySelector<HTMLDetailsElement>('#shift-menu')?.open;
+  const focusSelector = dataset && dataset[1] !== undefined ? `[data-${dataset[0]}="${CSS.escape(dataset[1])}"]`
+    : active?.id && app.contains(active) ? `#${CSS.escape(active.id)}` : undefined;
+  const { shift, career } = save;
+  const candidate = currentCase();
+  let content = '';
+  if (screen === 'home') content = home(shift);
+  if (screen === 'levels') content = levels(career, shift);
+  if (screen === 'briefing' && pending) content = briefing(pending.mode, pending.index, pending.career);
+  if (screen === 'desk' && shift && candidate) content = desk({
+    shift, candidate, total: queue.length, reference, noteCases: queue.slice(0, shift.decisions.length + 1), noteCaseId, selected, comparison, armed, stamped, reason, last,
+  });
+  if (screen === 'report' && shift) content = report(shift, queue.length);
+  app.innerHTML = content + manual() + (storageAvailable ? '' : '<p class="storage-notice" role="status">O navegador está bloqueando o salvamento deste turno.</p>');
+  const menu = app.querySelector<HTMLDetailsElement>('#shift-menu');
+  if (menu && previousMenu && !focus) menu.open = true;
+  const target = focus ?? focusSelector;
+  if (target) app.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
+  checkTime();
+}
+
+function navigate(next: Screen) {
+  screen = next;
+  paint('#conteudo');
+  window.scrollTo(0, 0);
+}
+
+function prepare(mode: Mode, index: number, career: Career, seed = newSeed()) {
+  pending = { mode, index, career, seed };
+  navigate('briefing');
+}
+
+function openPaper(paper: DocumentKind, target?: Slot) {
+  const candidate = currentCase();
+  const shift = save.shift;
+  if (!shift || !candidate || shift.end || !availablePapers(candidate, shift.questioned).some(item => item.kind === paper)) return;
+  const current = shift.slots.indexOf(paper);
+  if (target === undefined) {
+    if (current >= 0) {
+      app.querySelector<HTMLElement>(`[data-slot="${current}"] .evidence`)?.focus();
+      return;
+    }
+    target = shift.slots[0] === 'passport' || shift.slots[1] === null ? 1 : 0;
+    if (shift.slots[0] === null) target = 0;
+  }
+  if (current === target) return;
+  if (current >= 0) shift.slots[current] = shift.slots[target];
+  shift.slots[target] = paper;
+  if (selected && !shift.slots.some(kind => kind && selected?.id.startsWith(`${kind}-`))
+      && selected.id !== 'today' && !selected.id.startsWith('person-')) selected = null;
+  store();
+  paint(`[data-open="${paper}"]`);
+}
+
+function returnPaper(paper: DocumentKind) {
+  const shift = save.shift;
+  if (!shift || shift.end) return;
+  const slot = shift.slots.findIndex(kind => kind === paper);
+  if (slot < 0) return;
+  shift.slots[slot] = null;
+  if (selected?.id.startsWith(`${paper}-`)) selected = null;
+  store();
+  paint(`[data-open="${paper}"]`);
+}
+
+function chooseEvidence(control: HTMLElement) {
+  const data = control.dataset;
+  const field = { id: data.evidence!, kind: data.kind!, value: data.value!, label: data.label! };
+  if (!selected) {
+    selected = field;
+  } else {
+    comparison = selected.id === field.id ? '' : compareFields(selected, field);
+    selected = null;
+  }
+  paint();
+}
+
+function arm(verdict: Verdict) {
+  if (stamped) return;
+  armed = verdict;
+  if (verdict === 'allow') reason = '';
+  const shift = save.shift!;
+  if (!shift.slots.includes('passport')) {
+    openPaper('passport', 0);
+    app.querySelector<HTMLElement>(verdict === 'deny' ? '#reason' : '[data-stamp-target]')?.focus();
+  } else paint(verdict === 'deny' ? '#reason' : undefined);
+}
+
+function applyStamp() {
+  if (!armed || stamped || !save.shift?.slots.includes('passport')) return;
+  if (armed === 'deny' && !reason) {
+    const hint = app.querySelector('#stamp-hint');
+    if (hint) hint.textContent = 'Selecione o motivo da recusa para aplicar o carimbo.';
+    app.querySelector<HTMLElement>('#reason')?.focus();
+    return;
+  }
+  stamped = armed;
+  paint('[data-action="submit-verdict"]');
+}
+
+function perform(action: string) {
+  const shift = save.shift;
+  if (action.startsWith('mission-')) {
+    const index = Number(action.slice(8));
+    if (index === save.career.next && missions[index]) prepare('campaign', index, save.career);
+    return;
+  }
+  switch (action) {
+    case 'home':
+      navigate('home');
+      break;
+    case 'levels':
+      navigate('levels');
+      break;
+    case 'help':
+      app.querySelector<HTMLDialogElement>('#ajuda')?.showModal();
+      break;
+    case 'infinite':
+      if (shift?.mode === 'infinite') navigate(shift.end ? 'report' : 'desk');
+      else prepare('infinite', 0, initialCareer());
+      break;
+    case 'resume':
+      if (shift) navigate(shift.end ? 'report' : 'desk');
+      break;
+    case 'restart-campaign':
+      if (!window.confirm('Recomeçar a campanha do primeiro turno com caixa e confiança iniciais?')) return;
+      save.career = initialCareer();
+      if (shift?.mode === 'campaign') save.shift = null;
+      store();
+      navigate('levels');
+      break;
+    case 'begin':
+      if (!pending) return;
+      if (shift && !shift.end && !window.confirm('Começar este turno vai substituir o turno em andamento. Continuar?')) return;
+      queue = makeQueue(pending.mode, pending.index, pending.seed);
+      save.shift = createShift(pending.mode, pending.index, pending.seed,
+        pending.mode === 'campaign' ? missions[pending.index].seconds : 600, pending.career, Date.now());
+      pending = null;
+      last = null;
+      clearInspection();
+      store();
+      navigate('desk');
+      break;
+    case 'question':
+      if (!shift || shift.end || stamped) return;
+      shift.questioned = true;
+      store();
+      paint();
+      break;
+    case 'clear-evidence':
+      selected = null;
+      comparison = '';
+      paint('#counter-title');
+      break;
+    case 'apply-stamp':
+      applyStamp();
+      break;
+    case 'undo-stamp':
+      stamped = null;
+      paint('[data-stamp-target]');
+      break;
+    case 'submit-verdict': {
+      if (!shift || !stamped) return;
+      const decision = recordDecision(shift, queue, stamped, reason, Date.now());
+      if (shift.end) {
+        afterFinish(shift);
+      } else if (decision) {
+        last = decision;
+        clearInspection();
+        store();
+        paint('#conteudo');
+        window.scrollTo(0, 0);
+      }
+      break;
+    }
+    case 'close-shift':
+      if (!shift || shift.end || !window.confirm('Encerrar o turno agora? A fila pendente entrará no relatório.')) return;
+      finishShift(shift, 'closed', queue.length);
+      afterFinish(shift);
+      break;
+    case 'next':
+      if (!shift?.end) return;
+      if (shift.mode === 'infinite') {
+        if (shift.end === 'suspended' || shift.index >= 9999) prepare('infinite', 0, initialCareer());
+        else prepare('infinite', shift.index + 1, nextCareer(shift), shift.seed);
+      } else if (approvedShift(shift, queue.length)) {
+        if (missions[shift.index + 1]) prepare('campaign', shift.index + 1, save.career);
+        else navigate('levels');
+      } else prepare('campaign', shift.index, save.career);
+      break;
+  }
+}
+
+app.addEventListener('click', event => {
+  const control = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
+  if (!control || control.disabled) return;
+  const { action, open, stamp, evidence, reference: destination, return: paper } = control.dataset;
+  if (action) perform(action);
+  else if (open) openPaper(open as DocumentKind);
+  else if (paper) returnPaper(paper as DocumentKind);
+  else if (stamp) arm(stamp as Verdict);
+  else if (evidence) chooseEvidence(control);
+  else if (destination) {
+    reference = destination as Reference;
+    paint();
+  }
+});
+
+app.addEventListener('change', event => {
+  const control = event.target as HTMLSelectElement;
+  if (control.id === 'note-case') {
+    noteCaseId = control.value;
+    paint();
+  }
+  if (control.id === 'reason') reason = Object.hasOwn(reasons, control.value) ? control.value as Reason : '';
+});
+
+app.addEventListener('input', event => {
+  const input = event.target as HTMLTextAreaElement;
+  const id = input.dataset.noteCase;
+  if (input.id === 'note' && save.shift && id) {
+    save.shift.notes[id] = input.value.slice(0, 800);
+    store();
+  }
+});
+
+function dropTarget(event: DragEvent) {
+  const node = event.target as HTMLElement;
+  if (drag?.kind === 'stamp' && !stamped) return node.closest<HTMLElement>('[data-stamp-target]');
+  if (drag?.kind === 'paper') return node.closest<HTMLElement>('[data-slot], [data-tray]');
+  return null;
+}
+
+app.addEventListener('dragstart', event => {
+  const control = (event.target as HTMLElement).closest<HTMLElement>('[data-drag-doc], [data-stamp]');
+  if (!control || !event.dataTransfer || (control instanceof HTMLButtonElement && control.disabled)) return;
+  const { dragDoc, stamp } = control.dataset;
+  if (!dragDoc && !stamp) return;
+  drag = dragDoc ? { kind: 'paper', paper: dragDoc as DocumentKind } : { kind: 'stamp', stamp: stamp as Verdict };
+  event.dataTransfer.setData('text/plain', drag.kind === 'paper' ? drag.paper : drag.stamp);
+  event.dataTransfer.effectAllowed = 'move';
+  app.classList.toggle('carrying-stamp', drag.kind === 'stamp');
+});
+
+app.addEventListener('dragover', event => {
+  const target = dropTarget(event);
+  if (!target) return;
+  event.preventDefault();
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+  app.querySelector('.drop-ready:not(:hover)')?.classList.remove('drop-ready');
+  target.classList.add('drop-ready');
+});
+
+function clearDrag() {
+  drag = null;
+  app.classList.remove('carrying-stamp');
+  app.querySelectorAll('.drop-ready').forEach(node => node.classList.remove('drop-ready'));
+}
+
+app.addEventListener('dragend', clearDrag);
+app.addEventListener('drop', event => {
+  const target = dropTarget(event);
+  const item = drag;
+  clearDrag();
+  if (!target || !item) return;
+  event.preventDefault();
+  if (item.kind === 'paper') {
+    if (target.hasAttribute('data-tray')) returnPaper(item.paper);
+    else openPaper(item.paper, Number(target.dataset.slot) as Slot);
+  } else {
+    armed = item.stamp;
+    if (armed === 'allow') reason = '';
+    if (armed === 'deny' && !reason) {
+      paint('#reason');
+      return;
+    }
+    applyStamp();
+  }
+});
+
+paint();
+window.setInterval(checkTime, 250);
