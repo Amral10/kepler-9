@@ -21,6 +21,9 @@ export async function rankingRequest<T>(body?: RankingCommand, token?: string): 
     throw new Error('Sem conexão com o ranking. Tente novamente.');
   }
   const result = await response.json().catch(() => null);
+  if (!result && import.meta.env.DEV) {
+    throw new Error('A API do ranking não respondeu neste endereço. Inicie o projeto com npm run dev e abra a URL indicada.');
+  }
   if (!response.ok || !result) throw new Error(result?.error ?? 'Ranking temporariamente indisponível.');
   return result as T;
 }

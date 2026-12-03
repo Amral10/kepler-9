@@ -52,6 +52,9 @@ Para classificar um dia, é preciso manter a licença e acertar ao menos um vere
 1. Importe o repositório como projeto Vite na Vercel. Use a versão Node.js 22 ou posterior, o comando `npm run build` e o diretório de saída `dist`. A Vercel serve a função em `/api/ranking`.
 2. Conecte um banco **Neon** por meio do Marketplace da Vercel e confirme que a conexão PostgreSQL está na variável de ambiente **`DATABASE_URL`** do projeto. Para testar um Preview, configure a variável também nesse ambiente, de preferência com uma branch separada do banco.
 3. No SQL Editor do Neon, execute [server/ranking.sql](server/ranking.sql) no banco correspondente a cada ambiente. Faça o deploy após configurar as variáveis e criar a tabela.
-4. Para testar o ranking localmente com o mesmo banco, use `vercel dev`. O `npm run dev` serve apenas o frontend. `npm test` confere as regras com dados locais.
+
+### Teste local do ranking
+
+Execute `server/ranking.sql` no banco Neon de teste e adicione a URL desse banco como `DATABASE_URL` no arquivo `.env.local` da raiz do projeto. Execute `npm run dev` e abra `http://127.0.0.1:5175`. O Vite serve o jogo e a rota `/api/ranking` no mesmo endereço. Reinicie o servidor ao alterar o arquivo de configuração. `npm test` confere as regras do jogo com dados locais.
 
 A função gera a sessão, controla o prazo e aplica as regras do jogo a cada veredito. O servidor grava o resultado junto com a revisão da sessão para evitar pontuação duplicada. O navegador recebe os dados para montar a mesma fila de viajantes, pelo que ainda é possível automatizar decisões. Altere `rankingSeason` em `server/ranking-game.ts` ao publicar uma mudança de regras que torne os resultados incomparáveis.

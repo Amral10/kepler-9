@@ -1,11 +1,16 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { neon, type NeonQueryFunction } from '@neondatabase/serverless';
+import { neon, NeonDbError, type NeonQueryFunction } from '@neondatabase/serverless';
 import { advanceRankedRun, canContinue, parseRankingCommand, rankingSeason } from '../server/ranking-game.ts';
 import type { RankedRun, RankedSession } from '../src/ranking-types.ts';
 
 const headers = { 'Cache-Control': 'no-store' };
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers });
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
+
+function rankingUnavailable(detail: string, development: boolean) {
+  console.error(detail);
+  return json({ error: development ? detail : 'Ranking temporariamente indisponível.' }, 503);
+}
 
 function session(run: RankedRun, revision: number, token?: string) {
   const result: RankedSession = { run, revision, canContinue: canContinue(run), serverNow: Date.now() };
@@ -76,19 +81,34 @@ async function play(request: Request, sql: NeonQueryFunction<false, false>) {
   return saved ? session(updated, revision + 1) : conflict();
 }
 
+export async function handleRanking(request: Request, connection: string | undefined, development: boolean) {
+  if (request.method !== 'GET' && request.method !== 'POST') {
+    return new Response(null, { status: 405, headers: { ...headers, Allow: 'GET, POST' } });
+  }
+  const unavailable = (detail: string) => rankingUnavailable(detail, development);
+  if (!connection) return unavailable('A API do ranking não recebeu DATABASE_URL. Confira o .env.local e reinicie o servidor.');
+  try {
+    const sql = neon(connection, { fetchOptions: { signal: AbortSignal.timeout(8000) } });
+    return await (request.method === 'GET' ? leaderboard(sql) : play(request, sql));
+  } catch (error) {
+    if (error instanceof NeonDbError) {
+      if (error.code === '42P01') {
+        return unavailable('A tabela do ranking não existe neste banco. Execute server/ranking.sql no banco indicado em DATABASE_URL.');
+      }
+      if (error.code === '28P01' || error.code === '28000') {
+        return unavailable('O Neon recusou as credenciais do ranking. Confira a URL em DATABASE_URL.');
+      }
+      if (error.sourceError) {
+        return unavailable('O servidor não conseguiu alcançar o Neon. Confira a conexão de rede com o banco.');
+      }
+    }
+    return unavailable('Falha ao consultar o banco do ranking.');
+  }
+}
+
 export default {
-  async fetch(request: Request): Promise<Response> {
-    if (request.method !== 'GET' && request.method !== 'POST') {
-      return new Response(null, { status: 405, headers: { ...headers, Allow: 'GET, POST' } });
-    }
-    const connection = process.env.DATABASE_URL;
-    if (!connection) return json({ error: 'Ranking temporariamente indisponível.' }, 503);
-    try {
-      const sql = neon(connection, { fetchOptions: { signal: AbortSignal.timeout(8000) } });
-      return await (request.method === 'GET' ? leaderboard(sql) : play(request, sql));
-    } catch {
-      console.error('Falha ao acessar o banco do ranking.');
-      return json({ error: 'Ranking temporariamente indisponível. Tente novamente.' }, 503);
-    }
+  fetch(request: Request) {
+    const development = (process.env.VERCEL_ENV ?? process.env.NODE_ENV) === 'development';
+    return handleRanking(request, process.env.DATABASE_URL, development);
   },
 };
