@@ -333,6 +333,33 @@ details > p, details > ul { margin-top: .55rem; }
 
 dialog { width: min(calc(100vw - 1.5rem), 51rem); max-height: calc(100svh - 2rem); padding: clamp(1rem, 3vw, 2rem); }
 dialog::backdrop { background: #10162dd9; }
+#game-confirmation {
+  width: min(calc(100% - 1.5rem), 24rem);
+  padding: 1.1rem;
+  color: var(--cream);
+  background: var(--screen);
+  border: 2px solid var(--frame);
+  border-radius: .85rem;
+  box-shadow: 0 6px 0 var(--ink), 0 14px 32px #10162d90;
+}
+#game-confirmation::backdrop { background: #10162d9e; }
+#confirmation-title { font-size: 1.3rem; }
+#confirmation-message { margin-top: .55rem; color: var(--muted); font-size: .9rem; }
+.confirmation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: .5rem;
+  margin-top: .9rem;
+}
+.confirmation-actions button {
+  min-height: 44px;
+  padding: .45rem .8rem;
+  border-radius: .55rem;
+  font-size: .88rem;
+}
+.confirmation-cancel { border: 1px solid var(--frame); background: var(--space); }
+.confirmation-cancel:hover { background: var(--iris); }
 #ajuda .dialog-heading { display: flex; justify-content: space-between; gap: .45rem; align-items: center; border-bottom: 3px solid #68ae9d; padding-bottom: .6rem; margin-bottom: .8rem; }
 #ajuda .dialog-heading h2 { font-size: clamp(1.3rem, 4vw, 2.25rem); }
 #fechar-ajuda { background: transparent; }

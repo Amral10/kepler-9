@@ -12,6 +12,38 @@ import { canAdvanceRankedDay, nextRankedDay, rankedDuration, replayRankedDays, s
 import type { RankedRun, RankedSession, RankingEntry, RankingMove } from './ranking-types.ts';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
+const confirmation = document.querySelector<HTMLDialogElement>('#game-confirmation')!;
+const confirmationTitle = document.querySelector('#confirmation-title')!;
+const confirmationMessage = document.querySelector('#confirmation-message')!;
+const confirmationAccept = document.querySelector<HTMLButtonElement>('#confirmation-accept')!;
+let confirmAction: (() => void) | null = null;
+
+function askConfirmation(title: string, message: string, label: string, action: () => void) {
+  if (confirmation.open) return;
+  confirmationTitle.textContent = title;
+  confirmationMessage.textContent = message;
+  confirmationAccept.textContent = label;
+  confirmAction = action;
+  confirmation.showModal();
+}
+
+function dismissConfirmation() {
+  confirmAction = null;
+  if (confirmation.open) confirmation.close();
+}
+
+confirmation.addEventListener('cancel', event => {
+  event.preventDefault();
+  dismissConfirmation();
+});
+
+confirmation.addEventListener('submit', event => {
+  event.preventDefault();
+  const action = (event as SubmitEvent).submitter === confirmationAccept ? confirmAction : null;
+  dismissConfirmation();
+  action?.();
+});
+
 function browserStorage(): Storage | undefined {
   try {
     return window.localStorage;
@@ -328,6 +360,7 @@ function paint(focus?: string) {
 }
 
 function navigate(next: Screen) {
+  dismissConfirmation();
   clearStampDrag();
   screen = next;
   paint('#conteudo');
@@ -462,29 +495,36 @@ function perform(action: string) {
       if (shift) navigate(shift.end ? 'report' : 'desk');
       break;
     case 'restart-campaign':
-      if (!window.confirm('Recomeçar a campanha do primeiro turno com caixa e confiança iniciais?')) return;
-      save.career = initialCareer();
-      if (shift?.mode === 'campaign') save.shift = null;
-      store();
-      navigate('levels');
+      askConfirmation('Recomeçar campanha?', 'Você voltará ao primeiro turno com o caixa e a confiança iniciais.', 'Recomeçar', () => {
+        save.career = initialCareer();
+        if (shift?.mode === 'campaign') save.shift = null;
+        store();
+        navigate('levels');
+      });
       break;
-    case 'begin':
-      if (!pending) return;
+    case 'begin': {
+      const setup = pending;
+      if (!setup) return;
       if (isRanked()) {
         if (shift && rankedDraft && !rankedDraft.finalized && canAdvanceRankedDay(shift)) beginLocalRankedDay(shift);
         else if (!rankedDraft) sendRankedMove({ action: 'start-batch' });
         return;
       }
-      if (shift && !shift.end && !window.confirm('Começar este turno vai substituir o turno em andamento. Continuar?')) return;
-      save.shift = createShift(pending.mode, pending.index, pending.seed,
-        pending.mode === 'campaign' ? missions[pending.index].seconds : infiniteGeneration.seconds, pending.career, Date.now());
-      queue = queueForShift(save.shift);
-      pending = null;
-      last = null;
-      clearInspection();
-      store();
-      navigate('desk');
+      const begin = () => {
+        save.shift = createShift(setup.mode, setup.index, setup.seed,
+          setup.mode === 'campaign' ? missions[setup.index].seconds : infiniteGeneration.seconds, setup.career, Date.now());
+        queue = queueForShift(save.shift);
+        pending = null;
+        last = null;
+        clearInspection();
+        store();
+        navigate('desk');
+      };
+      if (shift && !shift.end) {
+        askConfirmation('Começar outro turno?', 'O novo turno substituirá o turno em andamento.', 'Começar turno', begin);
+      } else begin();
       break;
+    }
     case 'question':
       if (!shift || shift.end || stamped) return;
       shift.questioned = true;
@@ -537,19 +577,23 @@ function perform(action: string) {
       break;
     }
     case 'close-shift':
+      if (!shift || shift.end) return;
       if (isRanked()) {
-        if (shift && !shift.end && window.confirm('Encerrar a partida ranqueada agora? O ranking registrará os acertos. A classificação do dia exige completar o tempo.')) {
+        askConfirmation('Encerrar partida ranqueada?', 'Os acertos serão enviados ao ranking. Para classificar o dia atual, é preciso completar o tempo.', 'Encerrar partida', () => {
           if (!rankedDraft) return;
           const end = rankedNow() >= shift.deadline ? 'time' : 'closed';
           finishShift(shift, end, queue.length);
           finishLocalRankedDay(shift, end);
           if (end === 'time' && !rankedDraft.finalized) perform('end-ranked');
-        }
+        });
         return;
       }
-      if (!shift || shift.end || !window.confirm(shift.continuous ? 'Encerrar o turno agora?' : 'Encerrar o turno agora? A fila pendente entrará no relatório.')) return;
-      finishShift(shift, 'closed', queue.length);
-      afterFinish(shift);
+      askConfirmation('Encerrar turno?', shift.continuous
+        ? 'O atendimento termina e você verá o relatório do dia.'
+        : 'A fila pendente entrará no relatório do turno.', 'Encerrar turno', () => {
+        finishShift(shift, 'closed', queue.length);
+        afterFinish(shift);
+      });
       break;
     case 'end-ranked':
       if (shift?.end && rankedDraft && !rankedDraft.finalized) {
@@ -643,9 +687,11 @@ app.addEventListener('submit', event => {
   const profile = { nickname: rankingNickname, avatar: rankingAvatar };
   const newRun = !rankedToken || (event.submitter as HTMLButtonElement | null)?.value === 'new';
   if (newRun) {
-    if (rankedToken && !window.confirm('Começar uma nova partida ranqueada vai substituir a partida que pode ser retomada neste navegador. O progresso que ainda não foi enviado ao ranking será perdido. Continuar?')) return;
-    void rankingTask(async () => updateRankedSession(
+    const createRun = () => void rankingTask(async () => updateRankedSession(
       await rankingRequest<RankedSessionResponse>({ action: 'create', ...profile })));
+    if (rankedToken) {
+      askConfirmation('Começar nova partida?', 'A nova partida substituirá a partida salva neste navegador. O progresso pendente de envio ao ranking será perdido.', 'Começar partida', createRun);
+    } else createRun();
     return;
   }
   if (!rankedSession) return;
