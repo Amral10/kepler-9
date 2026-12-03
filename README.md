@@ -40,3 +40,18 @@ O navegador guarda a campanha, as anotações e um turno ativo. Iniciar outro tu
 - `src/cases.ts` reúne personagens, papéis, regras e geração de filas.
 - `src/game.ts` avalia decisões, aplica custos, acompanha a licença e salva o turno.
 - `src/view.ts`, `src/main.ts` e `src/style.css` implementam a interface e as interações.
+
+## Ranking global do Modo Infinito
+
+No menu **Ranking global**, o jogador consulta o Top 20 ou inicia uma partida ranqueada com um apelido público. O ranking mantém o melhor resultado de cada apelido, ignorando maiúsculas e minúsculas. Apelidos são públicos e podem ser compartilhados. A ordem é por dias classificados, total de acertos e, em caso de empate, quem chegou ao resultado primeiro.
+
+Para classificar um dia, é preciso manter a licença e acertar ao menos um veredito durante os três minutos. Os acertos entram no ranking quando o relatório do dia é registrado. A partida pode ser retomada no mesmo navegador pelo menu do ranking, inclusive para sincronizar um turno vencido enquanto estava desconectado. A campanha e o Modo Infinito local usam o salvamento habitual. O arquivo offline `dist/jogar.html` funciona com os modos locais.
+
+### Publicação na Vercel
+
+1. Importe o repositório como projeto Vite na Vercel. Use a versão Node.js 22 ou posterior, o comando `npm run build` e o diretório de saída `dist`. A Vercel serve a função em `/api/ranking`.
+2. Conecte um banco **Neon** por meio do Marketplace da Vercel e confirme que a conexão PostgreSQL está na variável de ambiente **`DATABASE_URL`** do projeto. Para testar um Preview, configure a variável também nesse ambiente, de preferência com uma branch separada do banco.
+3. No SQL Editor do Neon, execute [server/ranking.sql](server/ranking.sql) no banco correspondente a cada ambiente. Faça o deploy após configurar as variáveis e criar a tabela.
+4. Para testar o ranking localmente com o mesmo banco, use `vercel dev`. O `npm run dev` serve apenas o frontend. `npm test` confere as regras com dados locais.
+
+A função gera a sessão, controla o prazo e aplica as regras do jogo a cada veredito. O servidor grava o resultado junto com a revisão da sessão para evitar pontuação duplicada. O navegador recebe os dados para montar a mesma fila de viajantes, pelo que ainda é possível automatizar decisões. Altere `rankingSeason` em `server/ranking-game.ts` ao publicar uma mudança de regras que torne os resultados incomparáveis.
