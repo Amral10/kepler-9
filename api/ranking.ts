@@ -86,7 +86,7 @@ export async function handleRanking(request: Request, connection: string | undef
     return new Response(null, { status: 405, headers: { ...headers, Allow: 'GET, POST' } });
   }
   const unavailable = (detail: string) => rankingUnavailable(detail, development);
-  if (!connection) return unavailable('A API do ranking não recebeu DATABASE_URL. Confira o .env.local e reinicie o servidor.');
+  if (!connection) return unavailable('A API do ranking não recebeu DATABASE_URL. Confira o .env da raiz e reinicie o servidor.');
   try {
     const sql = neon(connection, { fetchOptions: { signal: AbortSignal.timeout(8000) } });
     return await (request.method === 'GET' ? leaderboard(sql) : play(request, sql));

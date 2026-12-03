@@ -55,6 +55,6 @@ Para classificar um dia, é preciso manter a licença e acertar ao menos um vere
 
 ### Teste local do ranking
 
-Execute `server/ranking.sql` no banco Neon de teste e adicione a URL desse banco como `DATABASE_URL` no arquivo `.env.local` da raiz do projeto. Execute `npm run dev` e abra `http://127.0.0.1:5175`. O Vite serve o jogo e a rota `/api/ranking` no mesmo endereço. Reinicie o servidor ao alterar o arquivo de configuração. `npm test` confere as regras do jogo com dados locais.
+No banco Neon de teste, execute `server/ranking.sql`. Na raiz do projeto, use `.env.example` como modelo para criar o arquivo `.env` e preencha `DATABASE_URL` com a URL do banco. O Git ignora o `.env` e a API lê a variável no servidor. Execute `npm run dev` e abra `http://127.0.0.1:5175`. O Vite serve o jogo e a rota `/api/ranking` no mesmo endereço. Reinicie o servidor ao alterar o `.env`. `npm test` confere as regras do jogo com dados locais.
 
 A função gera a sessão, controla o prazo e aplica as regras do jogo a cada veredito. O servidor grava o resultado junto com a revisão da sessão para evitar pontuação duplicada. O navegador recebe os dados para montar a mesma fila de viajantes, pelo que ainda é possível automatizar decisões. Altere `rankingSeason` em `server/ranking-game.ts` ao publicar uma mudança de regras que torne os resultados incomparáveis.
