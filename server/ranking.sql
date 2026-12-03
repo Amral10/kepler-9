@@ -9,6 +9,6 @@ CREATE TABLE IF NOT EXISTS ranking_runs (
   scored_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE INDEX IF NOT EXISTS ranking_runs_scores_idx
-  ON ranking_runs (season, lower(nickname), days DESC, correct DESC, scored_at, token_hash)
+CREATE INDEX IF NOT EXISTS ranking_runs_correct_idx
+  ON ranking_runs (season, lower(nickname), correct DESC, scored_at, token_hash)
   WHERE correct > 0;

@@ -29,9 +29,9 @@ async function leaderboard(request: Request, sql: NeonQueryFunction<false, false
       SELECT DISTINCT ON (lower(nickname)) nickname, days, correct, scored_at, token_hash, state->'avatar' AS avatar
       FROM ranking_runs
       WHERE season = ${rankingSeason} AND correct > 0
-      ORDER BY lower(nickname), days DESC, correct DESC, scored_at, token_hash
+      ORDER BY lower(nickname), correct DESC, scored_at, token_hash
     ) AS best
-    ORDER BY days DESC, correct DESC, scored_at, token_hash
+    ORDER BY correct DESC, scored_at, token_hash
     LIMIT 20
   `;
   return json({ entries });

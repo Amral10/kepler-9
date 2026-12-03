@@ -403,7 +403,7 @@ export function rankingView({
             </div></th>
             <td>${entry.days}</td><td>${entry.correct}</td></tr>`).join('')}</tbody>
         </table>` : entries ? '<p class="ranking-empty">Ainda não há recordes publicados.</p>' : ''}
-        <p class="ranking-footnote">Top 20 · Melhor resultado por nome. Mais dias, depois mais acertos.</p>
+        <p class="ranking-footnote">Top 20 · Melhor resultado por nome. Mais acertos primeiro.</p>
       </section>
     </div></div>`);
 }

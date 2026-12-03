@@ -43,7 +43,7 @@ O navegador guarda a campanha, as anotações e um turno ativo. Iniciar outro tu
 
 ## Ranking global do Modo Infinito
 
-No menu **Ranking global**, o jogador consulta o Top 20 e monta um personagem com nome público, cabeça, roupa e acessório. O retrato aparece junto da posição, dos dias classificados e dos acertos. Na mesma sessão, o jogador pode editar o nome e a aparência e conservar o placar. O ranking mantém o melhor resultado de cada nome, ignorando maiúsculas e minúsculas. A ordem é por dias classificados, total de acertos e, em caso de empate, quem chegou ao resultado primeiro.
+No menu **Ranking global**, o jogador consulta o Top 20 e monta um personagem com nome público, cabeça, roupa e acessório. O retrato aparece junto da posição, dos dias classificados e dos acertos. Na mesma sessão, o jogador pode editar o nome e a aparência e conservar o placar. O ranking mantém o melhor resultado de cada nome, ignorando maiúsculas e minúsculas. A ordem é do maior para o menor total de acertos. Em caso de empate, fica à frente quem registrou o resultado primeiro.
 
 Para classificar um dia, é preciso manter a licença e acertar ao menos um veredito durante os três minutos. O navegador guarda as decisões e avança a fila localmente. O resultado acumulado entra no ranking ao encerrar a partida, inclusive quando a licença é suspensa ou a partida chega a um dia sem acertos. Se o envio falhar, o progresso fica pendente no mesmo navegador e pode ser reenviado pelo relatório. A campanha e o Modo Infinito local usam o salvamento habitual. O arquivo offline `dist/jogar.html` funciona com os modos locais.
 
