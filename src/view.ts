@@ -1,5 +1,6 @@
-import { documentNames, formatDate, missions, reasons, shiftRules, type Case, type Field, type Paper, type Reason, type Rules } from './cases.ts';
-import { approvedShift, availablePapers, type Career, type Decision, type Mode, type Shift, type Verdict } from './game.ts';
+import { currentRosterVersion, documentNames, formatDate, infiniteGeneration, missions, reasons, shiftDate, shiftRules, type Case, type Field, type Paper, type Reason, type Rules } from './cases.ts';
+import { dayEvents, type DayEvent } from './day-events.ts';
+import { approvedShift, availablePapers, rulesForShift, type Career, type Decision, type Mode, type Shift, type Verdict } from './game.ts';
 
 export type Screen = 'home' | 'levels' | 'briefing' | 'desk' | 'report';
 export type Reference = 'rules' | 'notes';
@@ -68,16 +69,28 @@ export function levels(career: Career, shift: Shift | null) {
     ${career.next === missions.length ? button('Recomeçar campanha', 'restart-campaign', 'text-button demo-link') : ''}`);
 }
 
-export function briefing(mode: Mode, index: number, career: Career) {
+function bulletin(event: DayEvent, date: string, selected?: Evidence | null) {
+  const { title, rule } = dayEvents[event.kind];
+  return `<aside class="day-bulletin" aria-label="Boletim do dia">
+    <strong>${title}</strong><p>${rule}</p>
+    ${event.kind === 'cancelled-lot' ? `<p>Lote cancelado <b>${selected !== undefined
+      ? evidenceButton({ id: 'cancelled-lot', kind: 'cancelled-lot', value: event.lot, label: 'lote cancelado' }, event.lot, selected)
+      : event.lot}</b></p>`
+      : `<p>Data de vencimento abrangida <b>${formatDate(shiftDate(date, -1))}</b></p>`}
+  </aside>`;
+}
+
+export function briefing(mode: Mode, index: number, career: Career, seed = 0) {
   const mission = mode === 'campaign' ? missions[index] : {
-    title: `Dia ${index + 1} · Modo Infinito`, seconds: 600,
-    briefing: 'Sete viajantes passam pelo posto a cada dia. A fila muda a cada turno. Seu caixa e a confiança da diretoria passam de um dia para o outro.',
+    title: `Dia ${index + 1} · Modo Infinito`, seconds: infiniteGeneration.seconds,
+    briefing: `Atenda quantos viajantes conseguir em ${infiniteGeneration.seconds / 60} minutos. Seu caixa e a confiança da diretoria passam de um dia para o outro.`,
   };
-  const rules = shiftRules(mode, index);
+  const rules = shiftRules(mode, index, seed, currentRosterVersion);
   return main('briefing scene-page', `${back(mode === 'campaign' ? 'levels' : 'home')}
     <section class="radio"><div class="radio-portrait">${robot()}</div><div class="radio-copy">
       <p class="eyebrow">Diretoria orbital · ${formatDate(rules.date)}</p>
       <h1>${mission.title}</h1><p class="lead">${mission.briefing}</p>
+      ${rules.event ? bulletin(rules.event, rules.date) : ''}
       <p class="brief-clock">◷ ${timeLabel(mission.seconds)}</p>
       <p class="small muted">Caixa inicial: ${career.credits} cr · Confiança: ${career.trust}/5</p>
       ${button('Assumir o posto', 'begin', 'primary')}
@@ -100,17 +113,46 @@ function paperField(paper: Paper, item: Field, selected: Evidence | null) {
   return `<div class="field field-${item.kind}"><dt>${item.label}</dt><dd>${evidenceButton(data, label, selected)}</dd></div>`;
 }
 
+const passportOrigins = new Map([
+  ['Terra', 'terra'], ['Marte', 'marte'], ['Ceres', 'ceres'], ['Lua Talos', 'talos'],
+  ['Nébula-7', 'nebula'], ['Titan', 'titan'], ['Europa', 'europa'],
+]);
+
+const documentDesign = {
+  visa: { agency: 'Controle de entrada', emblem: 'doc-visto-emblema' },
+  transit: { agency: 'Controle de escalas', emblem: 'doc-transito-emblema' },
+  health: { agency: 'Controle sanitário', emblem: 'doc-sanitario' },
+  cargo: { agency: 'Inspeção de carga', emblem: 'doc-carga' },
+  renewal: { agency: 'Registro de passaportes', emblem: 'doc-visto-emblema' },
+} as const;
+
 function openPaper(paper: Paper, vm: DeskView) {
-  const canUseStamp = paper.kind === 'passport';
-  return `<article class="document document-${paper.kind}">
+  const isPassport = paper.kind === 'passport';
+  const origin = isPassport ? passportOrigins.get(vm.candidate.origin) : undefined;
+  const design = paper.kind === 'passport'
+    ? { agency: documentNames.passport, emblem: origin && `doc-${origin}` }
+    : documentDesign[paper.kind];
+  const title = isPassport ? escape(vm.candidate.origin) : documentNames[paper.kind];
+  return `<article class="document document-${paper.kind}"${origin ? ` data-issuer="${origin}"` : ''}>
     <header class="paper-heading" draggable="true" data-drag-doc="${paper.kind}">
-      <div><span class="agency">Posto Kepler-9</span><h3>${documentNames[paper.kind]}</h3></div>
+      <div class="paper-title"><span class="paper-agency">${design.agency}</span><h3>${title}</h3></div>
+      ${design.emblem ? `<img class="paper-emblem" src="${art(design.emblem)}" alt="" draggable="false">` : ''}
       <button class="return-paper" data-return="${paper.kind}" aria-label="Recolher ${documentNames[paper.kind]}" title="Recolher papel">↙</button>
     </header>
     <dl class="paper-fields">${paper.fields.map(item => paperField(paper, item, vm.selected)).join('')}</dl>
-    ${canUseStamp ? `<button class="stamp-target ${vm.stamped ?? ''}" data-action="apply-stamp" data-stamp-target
-      aria-disabled="${!vm.armed || !!vm.stamped}">${vm.stamped ? (vm.stamped === 'allow' ? 'Entrada liberada' : 'Entrada recusada') : 'Área do carimbo'}</button>` : ''}
+    <div class="paper-footer">
+      <span class="paper-security" aria-hidden="true"></span>
+      ${isPassport ? `<button class="stamp-target ${vm.stamped ?? ''}" data-action="apply-stamp" data-stamp-target
+        aria-disabled="${!vm.armed || !!vm.stamped}">${vm.stamped ? (vm.stamped === 'allow' ? 'Entrada liberada' : 'Entrada recusada') : 'Área do carimbo'}</button>` : ''}
+    </div>
   </article>`;
+}
+
+export function travelerBooth(candidate: Case, light: 'amber' | 'mint') {
+  return `<div class="booth booth-traveler" data-light="${light}">
+      <img src="${art(candidate.portrait)}" alt="Viajante diante do balcão" width="320" height="320">
+      <img class="booth-accessory" src="${art(`acessorio-${candidate.accessory}`)}" alt="" width="192" height="192">
+    </div>`;
 }
 
 function traveler(vm: DeskView) {
@@ -118,14 +160,11 @@ function traveler(vm: DeskView) {
   const response = candidate.extra ? 'Ah, está no bolso interno. Pode pegar.' : 'Já entreguei todos os papéis que trouxe.';
   const greeting = vm.last ? `<p class="dispatch ${vm.last.correct ? '' : 'dispatch-error'}" role="status"><strong>Rádio · ${vm.last.headline}</strong> ${escape(vm.last.detail)} <b>${vm.last.credits > 0 ? '+' : ''}${vm.last.credits} cr</b></p>` : '';
   return `<div class="traveler-column">
-    <div class="booth booth-traveler" data-light="${shift.decisions.length % 2 ? 'amber' : 'mint'}">
-      <img src="${art(candidate.portrait)}" alt="Viajante diante do balcão" width="320" height="320">
-      <img class="booth-accessory" src="${art(`acessorio-${candidate.accessory}`)}" alt="" width="192" height="192">
-    </div>
+    ${travelerBooth(candidate, shift.decisions.length % 2 ? 'amber' : 'mint')}
     <article class="passport traveler-card">
       <h2>${escape(candidate.name)}</h2>
       <p class="small muted">${escape(candidate.origin)} · ${candidate.transit ? 'Escala de trânsito' : 'Pedido de entrada'}</p>
-      <div class="traveler-dialogue"><blockquote>“${escape(candidate.purpose)}”</blockquote></div>
+      <div class="traveler-dialogue">${candidate.tripPurpose ? `<p class="small"><strong>${escape(candidate.tripPurpose)}</strong></p>` : ''}<blockquote>“${escape(candidate.purpose)}”</blockquote></div>
       <div class="declaration">
         <div><span>Destino declarado</span>${evidenceButton({ id: 'person-destination', kind: 'destination', label: 'destino declarado', value: candidate.destination }, escape(candidate.destination), vm.selected)}</div>
         ${candidate.declaredCargo ? `<div><span>Carga declarada</span>${evidenceButton({ id: 'person-cargo', kind: 'cargo', label: 'carga declarada', value: candidate.declaredCargo }, escape(candidate.declaredCargo), vm.selected)}</div>` : ''}
@@ -142,11 +181,11 @@ function regulations(rules: Rules, selected: Evidence | null) {
     ${evidenceButton({ id: 'today', kind: 'today', label: 'data do posto', value: rules.date }, formatDate(rules.date), selected)}
     </p><ul>
     <li>Exija passaporte e visto válidos. Titular e foto devem corresponder ao viajante.</li>
-    <li>A autorização deve indicar o destino declarado. O papel vale até o dia impresso.</li>
+    <li>A autorização deve indicar o destino declarado. Documentos valem até a data impressa, salvo exceção do boletim.</li>
     ${rules.transit ? '<li>Em escala de trânsito, exija o bilhete no lugar do visto.</li>' : ''}
     ${rules.health ? '<li>Origem Nébula-7 exige certificado sanitário com situação “Liberado”.</li>' : ''}
     ${rules.cargo ? '<li>Carga declarada exige manifesto homologado com o mesmo conteúdo.</li>' : ''}
-  </ul></div>`;
+  </ul>${rules.event ? bulletin(rules.event, rules.date, selected) : ''}</div>`;
 }
 
 function reference(vm: DeskView) {
@@ -155,7 +194,7 @@ function reference(vm: DeskView) {
   return `<section class="reference" aria-label="Materiais de consulta">
     <div class="reference-tabs">${(['rules', 'notes'] as const).map((tab, i) =>
       `<button data-reference="${tab}" aria-pressed="${vm.reference === tab}">${['Regulamento', 'Caderno'][i]}</button>`).join('')}</div>
-    ${vm.reference === 'rules' ? regulations(shiftRules(shift.mode, shift.index), vm.selected) : `<div class="notebook">
+    ${vm.reference === 'rules' ? regulations(rulesForShift(shift), vm.selected) : `<div class="notebook">
       <label for="note-case">Viajante</label><select id="note-case">${vm.noteCases.map(person =>
         `<option value="${person.id}" ${person.id === noteCase.id ? 'selected' : ''}>${escape(person.name)}</option>`).join('')}</select>
       <label for="note">Anotações</label>
@@ -214,7 +253,7 @@ export function desk(vm: DeskView) {
   const { shift, total } = vm;
   const title = shift.mode === 'campaign' ? missions[shift.index].title : `Modo Infinito · Dia ${shift.index + 1}`;
   return main('desk', `<header class="desk-heading"><h1>${title}</h1>
-    <p class="shift-progress">${shift.decisions.length + 1} / ${total} viajantes</p>
+    <p class="shift-progress">${shift.continuous ? `Atendimento ${shift.decisions.length + 1}` : `${shift.decisions.length + 1} / ${total} viajantes`}</p>
     <div class="shift-ledger"><span>Caixa <b>${shift.credits} cr</b></span><span>Confiança <b>${shift.trust}/5</b></span></div>
     <div class="desk-controls"><time id="clock" role="timer" aria-label="Tempo restante"></time>
       <details class="shift-menu" id="shift-menu"><summary>Turno</summary><div class="shift-options">
@@ -228,21 +267,22 @@ export function desk(vm: DeskView) {
 
 export function report(shift: Shift, total: number) {
   const correct = shift.decisions.filter(item => item.correct).length;
-  const missed = total - shift.decisions.length;
+  const attended = shift.decisions.length;
+  const missed = shift.continuous ? 0 : total - attended;
   const passed = approvedShift(shift, total);
   const charges = shift.end === 'suspended'
     ? 'O turno foi interrompido pela diretoria.' : `Taxa do posto: 4 cr${missed ? ` · fila pendente: ${missed * 2} cr` : ''}.`;
   const status = shift.end === 'suspended' ? 'Licença suspensa'
     : shift.mode === 'infinite' ? 'Expediente encerrado' : passed ? 'Turno aprovado' : 'Turno para repetir';
   return main('report-scene scene-page', `<div class="report-portrait" aria-hidden="true">${robot()}</div>
-    <article class="report"><p class="eyebrow">Auditoria · ${formatDate(shiftRules(shift.mode, shift.index).date)}</p><h1>${status}</h1>
-      <p class="score">${correct}/${total}<span>decisões corretas</span></p>
+    <article class="report"><p class="eyebrow">Auditoria · ${formatDate(rulesForShift(shift).date)}</p><h1>${status}</h1>
+      <p class="score">${correct}/${shift.continuous ? attended : total}<span>decisões corretas</span></p>
       <ul class="summary-stats"><li>Caixa <b>${shift.credits} cr</b></li><li>Confiança <b>${shift.trust}/5</b></li>
-        <li>Na fila <b>${missed}</b></li></ul>
+        ${shift.continuous ? `<li>Atendidos <b>${attended}</b></li>` : `<li>Na fila <b>${missed}</b></li>`}</ul>
       <p>${shift.end === 'time' ? 'O tempo acabou. ' : ''}${charges}</p>
       ${shift.mode === 'campaign' && !passed && shift.end !== 'suspended' ? `<p>São necessárias ${Math.ceil(total * 2 / 3)} decisões corretas para avançar.</p>` : ''}
       ${shift.mode === 'campaign' && passed && shift.index === missions.length - 1 ? '<p>A diretoria confirmou sua licença. Campanha concluída.</p>' : ''}
-      <details class="audit" open><summary>Ocorrências e decisões</summary>
+      <details class="audit"><summary>Ocorrências e decisões</summary>
         ${shift.decisions.length ? `<ol>${shift.decisions.map(item => `<li class="${item.correct ? 'correct' : 'incorrect'}">
           <strong>${escape(item.name)} · ${item.verdict === 'allow' ? 'Aprovado' : 'Recusado'}</strong>
           <span>${item.headline} · ${item.credits > 0 ? '+' : ''}${item.credits} cr${item.trust ? ` · ${item.trust} confiança` : ''}</span>

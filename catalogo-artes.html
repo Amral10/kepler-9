@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex">
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+    <title>Catálogo de artes · Kepler-9</title>
+  </head>
+  <body>
+    <main class="art-catalog" id="conteudo">
+      <header class="art-catalog-header">
+        <div>
+          <p class="eyebrow">Alfândega Kepler-9 · Edição Balcão</p>
+          <h1>Catálogo de artes</h1>
+        </div>
+        <nav class="catalog-links" aria-label="Catálogos">
+          <a href="./variaveis-do-dia.html">Variáveis do dia</a>
+          <a href="./">Voltar ao jogo</a>
+        </nav>
+      </header>
+      <section class="art-catalog-generator" aria-labelledby="gerador">
+        <div class="art-catalog-generator-heading">
+          <h2 id="gerador">Gerador do Modo Infinito</h2>
+          <button id="sortear" class="primary" type="button">Sortear viajante</button>
+        </div>
+        <div id="viajante-sorteado" aria-live="polite"></div>
+      </section>
+      <div id="galeria"></div>
+    </main>
+    <script type="module" src="/src/art-catalog.ts"></script>
+  </body>
+</html>

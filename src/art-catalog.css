@@ -1,0 +1,147 @@
+.art-catalog {
+  width: min(100% - 2rem, 76rem);
+  margin: 0 auto;
+  padding: 2rem 0 4rem;
+}
+
+.art-catalog-header,
+.art-catalog-generator-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+
+.art-catalog-header .eyebrow,
+.art-catalog a {
+  color: var(--mint);
+}
+
+.art-catalog-generator,
+.art-catalog-character,
+.art-catalog-grid > figure {
+  background: var(--screen);
+  border: 1px solid var(--iris);
+  border-radius: .85rem;
+  padding: 1rem;
+}
+
+.art-catalog-generator { margin: 1.5rem 0; }
+#galeria { display: grid; gap: .65rem; }
+
+.art-catalog-section {
+  background: var(--screen);
+  border: 1px solid var(--iris);
+  border-radius: .75rem;
+}
+
+.art-catalog-section > summary {
+  display: flex;
+  align-items: center;
+  gap: .7rem;
+  padding: .8rem 1rem;
+  border-radius: inherit;
+  list-style: none;
+  font: 800 1.1rem/1.3 var(--title);
+}
+
+.art-catalog-section > summary::-webkit-details-marker { display: none; }
+.art-catalog-section > summary:hover { background: #282f52; }
+
+.art-catalog-section > summary::before {
+  content: "";
+  width: .55rem;
+  height: .55rem;
+  flex: 0 0 auto;
+  border-right: 2px solid var(--mint);
+  border-bottom: 2px solid var(--mint);
+  transform: rotate(-45deg);
+}
+
+.art-catalog-section[open] > summary::before { transform: rotate(45deg); }
+.art-catalog-section > summary small { margin-left: auto; color: var(--muted); }
+.art-catalog-content { padding: .25rem 1rem 1rem 2rem; }
+
+.art-catalog-names {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 6.25rem), 1fr));
+  gap: .35rem .75rem;
+  padding-left: 1rem;
+}
+
+#viajante-sorteado {
+  display: grid;
+  grid-template-columns: minmax(12rem, 17rem) 1fr auto;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+#viajante-sorteado .booth { height: 15rem; }
+
+.art-catalog-details blockquote {
+  margin: .65rem 0;
+  padding-left: .75rem;
+  border-left: 2px solid var(--frame);
+}
+
+.art-catalog-details dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: .25rem .75rem;
+}
+
+.art-catalog-details dd,
+.art-catalog figure { margin: 0; }
+.art-catalog figcaption { font-size: .85rem; }
+.art-catalog figcaption code { display: block; color: var(--muted); }
+.art-catalog-passport img,
+.art-catalog figure a {
+  background: var(--space);
+  border-radius: .5rem;
+}
+
+.art-catalog figure a {
+  display: block;
+  margin-bottom: .45rem;
+}
+
+.art-catalog figure a img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+}
+
+.art-catalog-characters,
+.art-catalog-grid,
+.art-catalog-portraits {
+  display: grid;
+  gap: .75rem;
+}
+
+.art-catalog-characters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
+.art-catalog-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr)); }
+.art-catalog-portraits { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: .65rem; }
+
+@media (max-width: 44rem) {
+  #viajante-sorteado { grid-template-columns: 1fr auto; }
+  #viajante-sorteado .booth { grid-column: 1 / -1; }
+}
+
+.art-catalog-note { margin-bottom: .75rem; color: var(--muted); }
+.art-catalog-purpose { margin: .75rem 0 .4rem; }
+.art-catalog-rules { padding-left: 1.15rem; }
+.art-catalog-rules li + li { margin-top: .3rem; }
+
+.art-catalog-story-groups { display: grid; gap: .45rem; }
+.art-catalog-story-group { border-bottom: 1px solid var(--iris); }
+.art-catalog-story-group summary { padding: .38rem .25rem; }
+.art-catalog-story-group summary small { margin-left: .35rem; color: var(--muted); }
+.art-catalog-story-group > ul { margin: .25rem 0 .85rem .4rem; }
+
+.catalog-links { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem 1rem; }
+.catalog-links input { width: 6rem; padding: .45rem; color: var(--cream); background: var(--space); border: 1px solid var(--iris); border-radius: .35rem; }
+.day-catalog-rules { padding-top: .85rem; }
+.day-catalog-rules h2, #previa-boletim h3 { margin-bottom: .45rem; }
+#previa-boletim { margin-top: .7rem; }

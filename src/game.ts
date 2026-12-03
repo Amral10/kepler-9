@@ -1,4 +1,4 @@
-import { makeQueue, reasons, shiftRules, violations, type Case, type DocumentKind, type Reason } from './cases.ts';
+import { currentRosterVersion, infiniteBatchSize, infiniteGeneration, makeQueue, reasons, shiftDate, shiftRules, violations, type Case, type DocumentKind, type Reason, type Rules } from './cases.ts';
 
 export type Mode = 'campaign' | 'infinite';
 export type Verdict = 'allow' | 'deny';
@@ -21,6 +21,11 @@ export interface Shift {
   mode: Mode;
   index: number;
   seed: number;
+  expandedRoster?: true;
+  randomNames?: true;
+  continuous?: true;
+  speciesVariants?: true;
+  rosterVersion?: 3 | 4 | 5 | 6 | 7 | 8 | 9 | typeof currentRosterVersion;
   deadline: number;
   credits: number;
   trust: number;
@@ -47,8 +52,31 @@ export const initialCareer = (): Career => ({ next: 0, credits: 24, trust: 5 });
 export const newSave = (): Save => ({ version: 1, career: initialCareer(), shift: null });
 
 export function createShift(mode: Mode, index: number, seed: number, seconds: number, career: Career, now: number): Shift {
-  return { mode, index, seed, deadline: now + seconds * 1000, credits: career.credits, trust: career.trust,
+  const duration = mode === 'infinite' ? infiniteGeneration.seconds : seconds;
+  return { mode, index, seed, ...(mode === 'infinite' ? { expandedRoster: true, randomNames: true, continuous: true, rosterVersion: currentRosterVersion } : {}), deadline: now + duration * 1000, credits: career.credits, trust: career.trust,
     decisions: [], questioned: false, notes: {}, slots: ['passport', null], end: null };
+}
+
+const rosterVersion = (shift: Shift) => shift.rosterVersion ?? (shift.speciesVariants ? 2 : 1);
+
+export const rulesForShift = (shift: Shift) =>
+  shiftRules(shift.mode, shift.index, shift.seed, rosterVersion(shift));
+
+export function extendQueue(shift: Shift, queue: Case[]) {
+  if (!shift.continuous || shift.end || shift.decisions.length < queue.length) return;
+  const batch = queue.length / infiniteBatchSize(rosterVersion(shift));
+  queue.push(...makeQueue(shift.mode, shift.index, shift.seed, true, true, batch, rosterVersion(shift)));
+}
+
+export function queueForShift(shift: Shift) {
+  if (!shift.continuous) {
+    return makeQueue(shift.mode, shift.index, shift.seed, shift.expandedRoster === true, shift.randomNames === true);
+  }
+  const queue: Case[] = [];
+  for (let batch = 0; queue.length <= shift.decisions.length; batch++) {
+    queue.push(...makeQueue(shift.mode, shift.index, shift.seed, true, true, batch, rosterVersion(shift)));
+  }
+  return queue;
 }
 
 export const availablePapers = (candidate: Case, questioned: boolean) =>
@@ -64,7 +92,8 @@ const admissions: Record<Reason, [string, string, number, number]> = {
 };
 
 export function assess(shift: Shift, candidate: Case, verdict: Verdict, reason: Reason | ''): Decision {
-  const issues = violations(candidate, shiftRules(shift.mode, shift.index));
+  const rules = rulesForShift(shift);
+  const issues = violations(candidate, rules);
   const base = { id: candidate.id, name: candidate.name, verdict, reason };
   if (verdict === 'allow' && issues.length) {
     const [headline, effect, credits, trust] = admissions[issues[0]];
@@ -77,8 +106,13 @@ export function assess(shift: Shift, candidate: Case, verdict: Verdict, reason: 
   if (verdict === 'deny' && !issues.length) {
     return { ...base, correct: false, credits: -8, trust: -1, headline: 'Recurso deferido',
       detail: candidate.extra && !shift.questioned
-        ? 'A autorização estava na bagagem. A diretoria concedeu o recurso e debitou a remarcação do posto.'
+        ? 'O documento estava na bagagem. A diretoria concedeu o recurso e debitou a remarcação do posto.'
         : `${candidate.name} perdeu o embarque apesar da documentação regular. O posto pagou a remarcação.` };
+  }
+  if (verdict === 'deny' && reason && candidate.extra && !shift.questioned && issues.includes(reason) &&
+      !violations({ ...candidate, extra: undefined }, rules).includes(reason)) {
+    return { ...base, correct: false, credits: -4, trust: -1,
+      headline: 'Auto devolvido pela auditoria', detail: 'A irregularidade estava em um papel que você ainda não tinha solicitado.' };
   }
   if (verdict === 'deny' && (!reason || !issues.includes(reason))) {
     return { ...base, correct: false, credits: -4, trust: -1, headline: 'Auto devolvido pela auditoria',
@@ -96,7 +130,7 @@ export function finishShift(shift: Shift, end: End, total: number) {
     shift.end = end;
     return;
   }
-  shift.credits -= 4 + 2 * (total - shift.decisions.length);
+  shift.credits -= 4 + (shift.continuous ? 0 : 2 * (total - shift.decisions.length));
   shift.end = shift.credits < 0 ? 'suspended' : end;
 }
 
@@ -115,7 +149,7 @@ export function recordDecision(shift: Shift, queue: readonly Case[], verdict: Ve
   shift.questioned = false;
   shift.slots = ['passport', null];
   if (shift.credits < 0 || !shift.trust) finishShift(shift, 'suspended', queue.length);
-  else if (shift.decisions.length === queue.length) finishShift(shift, 'complete', queue.length);
+  else if (!shift.continuous && shift.decisions.length === queue.length) finishShift(shift, 'complete', queue.length);
   return decision;
 }
 
@@ -144,7 +178,7 @@ export function readSave(storage: Storage | undefined): Save {
         shift.trust < 0 || shift.trust > 5 || !Array.isArray(shift.decisions) || !Array.isArray(shift.slots) ||
         ![null, 'complete', 'time', 'suspended', 'closed'].includes(shift.end) ||
         typeof shift.questioned !== 'boolean' || !shift.notes || typeof shift.notes !== 'object') return { ...save, shift: null };
-    const queue = makeQueue(shift.mode, shift.index, shift.seed);
+    const queue = queueForShift(shift);
     if (shift.decisions.length > queue.length || shift.decisions.some((item, i) =>
       !item || item.id !== queue[i].id || typeof item.correct !== 'boolean')) return { ...save, shift: null };
     if (!shift.end && shift.decisions.length === queue.length) return { ...save, shift: null };
@@ -164,10 +198,17 @@ export function writeSave(storage: Storage | undefined, save: Save): boolean {
   }
 }
 
-export function compareFields(a: { kind: string; value: string }, b: { kind: string; value: string }): string {
+type ComparableField = { id?: string; kind: string; value: string };
+
+export function compareFields(a: ComparableField, b: ComparableField, rules?: Rules): string {
+  if ((a.kind === 'lot' && b.kind === 'cancelled-lot') || (b.kind === 'lot' && a.kind === 'cancelled-lot')) {
+    return a.value === b.value ? 'Divergência · lote da chancela cancelado.' : 'Confere · este lote não consta no boletim.';
+  }
   if (a.kind === 'expires' && b.kind === 'expires') return 'Compare a validade com a data de hoje no regulamento.';
   if ((a.kind === 'expires' && b.kind === 'today') || (b.kind === 'expires' && a.kind === 'today')) {
     const [expiry, today] = a.kind === 'expires' ? [a.value, b.value] : [b.value, a.value];
+    if (rules?.event?.kind === 'registry-outage' && (a.id === 'passport-expires' || b.id === 'passport-expires')
+        && expiry === shiftDate(today, -1)) return 'Passaporte vencido ontem · confira o protocolo de renovação.';
     return expiry < today ? 'Divergência · documento vencido.' : 'Confere · documento dentro da validade.';
   }
   if (a.kind !== b.kind) return 'Escolha dois campos equivalentes para cruzar os dados.';

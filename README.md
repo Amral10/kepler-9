@@ -15,7 +15,13 @@ npm ci
 npm run dev
 ```
 
-O Vite abre o jogo em `http://127.0.0.1:5174`. Use `npm test` para verificar as regras e `npm run build` para gerar a versão web em `dist/`. `npm run offline` também gera `dist/jogar.html`, que abre diretamente no navegador sem servidor.
+O Vite abre o jogo em `http://127.0.0.1:5175`. Use `npm test` para verificar as regras e `npm run build` para gerar a versão web em `dist/`. `npm run offline` também gera `dist/jogar.html`, que abre diretamente no navegador sem servidor.
+
+## Catálogo interno de artes
+
+Com o servidor de desenvolvimento em execução, abra `http://127.0.0.1:5175/catalogo-artes.html`. A tela mostra as artes do jogo e usa o gerador do Modo Infinito para sortear viajantes sem abrir um turno. O catálogo fica fora dos menus e das versões web e offline distribuídas.
+
+O link **Variáveis do dia** abre o catálogo dos boletins do Modo Infinito, com regras, chances de sorteio e uma prévia.
 
 ## Como funciona
 
@@ -25,7 +31,7 @@ O Vite abre o jogo em `http://127.0.0.1:5174`. Use `npm test` para verificar as 
 - Selecione um carimbo, aplique no passaporte e devolva os papéis. Recusas exigem um motivo. O rádio e o relatório mostram as consequências do veredito para o viajante e para o posto.
 - O caixa paga as taxas do posto, indenizações, multas e a fila pendente. A confiança da diretoria cai com decisões incorretas. Caixa negativo ou confiança zerada suspendem a licença.
 
-A campanha tem três turnos de 6, 8 e 10 minutos. Para avançar, acerte pelo menos dois terços dos casos e mantenha a licença. O modo infinito gera sete casos por dia, com dez minutos por fila. Caixa e confiança passam ao próximo turno da mesma sequência, com recuperação de um ponto de confiança até o máximo de cinco.
+A campanha tem três turnos de 6, 8 e 10 minutos. Para avançar, acerte pelo menos dois terços dos casos e mantenha a licença. No modo infinito, você pode atender quantos viajantes conseguir em três minutos por dia. Caixa e confiança passam ao próximo turno da mesma sequência, com recuperação de um ponto de confiança até o máximo de cinco.
 
 O navegador guarda a campanha, as anotações e um turno ativo. Iniciar outro turno substitui o turno ativo após confirmação. O cronômetro segue ao voltar para o menu ou fechar a página. Em navegadores que bloqueiam armazenamento em arquivos locais, use a versão servida pelo Vite para gravar o progresso.
 

@@ -1,7 +1,7 @@
 import './style.css';
-import { makeQueue, missions, reasons, type Case, type DocumentKind, type Reason } from './cases.ts';
-import { approvedShift, availablePapers, compareFields, createShift, finishShift, initialCareer, nextCareer,
-  readSave, recordDecision, writeSave, type Career, type Decision, type Mode, type Shift, type Slot, type Verdict } from './game.ts';
+import { infiniteGeneration, missions, reasons, type Case, type DocumentKind, type Reason } from './cases.ts';
+import { approvedShift, availablePapers, compareFields, createShift, extendQueue, finishShift, initialCareer, nextCareer,
+  queueForShift, readSave, recordDecision, rulesForShift, writeSave, type Career, type Decision, type Mode, type Shift, type Slot, type Verdict } from './game.ts';
 import { briefing, desk, home, levels, manual, report, timeLabel, type Evidence, type Reference, type Screen } from './view.ts';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
@@ -16,7 +16,7 @@ function browserStorage(): Storage | undefined {
 const storage = browserStorage();
 const save = readSave(storage);
 let screen: Screen = save.shift ? (save.shift.end ? 'report' : 'desk') : 'home';
-let queue: Case[] = save.shift ? makeQueue(save.shift.mode, save.shift.index, save.shift.seed) : [];
+let queue: Case[] = save.shift ? queueForShift(save.shift) : [];
 let pending: { mode: Mode; index: number; career: Career; seed: number } | null = null;
 let reference: Reference = 'rules';
 let noteCaseId: string | null = null;
@@ -82,7 +82,7 @@ function paint(focus?: string) {
   let content = '';
   if (screen === 'home') content = home(shift);
   if (screen === 'levels') content = levels(career, shift);
-  if (screen === 'briefing' && pending) content = briefing(pending.mode, pending.index, pending.career);
+  if (screen === 'briefing' && pending) content = briefing(pending.mode, pending.index, pending.career, pending.seed);
   if (screen === 'desk' && shift && candidate) content = desk({
     shift, candidate, total: queue.length, reference, noteCases: queue.slice(0, shift.decisions.length + 1), noteCaseId, selected, comparison, armed, stamped, reason, last,
   });
@@ -123,7 +123,7 @@ function openPaper(paper: DocumentKind, target?: Slot) {
   if (current >= 0) shift.slots[current] = shift.slots[target];
   shift.slots[target] = paper;
   if (selected && !shift.slots.some(kind => kind && selected?.id.startsWith(`${kind}-`))
-      && selected.id !== 'today' && !selected.id.startsWith('person-')) selected = null;
+      && selected.id !== 'today' && selected.id !== 'cancelled-lot' && !selected.id.startsWith('person-')) selected = null;
   store();
   paint(`[data-open="${paper}"]`);
 }
@@ -145,7 +145,7 @@ function chooseEvidence(control: HTMLElement) {
   if (!selected) {
     selected = field;
   } else {
-    comparison = selected.id === field.id ? '' : compareFields(selected, field);
+    comparison = selected.id === field.id ? '' : compareFields(selected, field, save.shift ? rulesForShift(save.shift) : undefined);
     selected = null;
   }
   paint();
@@ -208,9 +208,9 @@ function perform(action: string) {
     case 'begin':
       if (!pending) return;
       if (shift && !shift.end && !window.confirm('Começar este turno vai substituir o turno em andamento. Continuar?')) return;
-      queue = makeQueue(pending.mode, pending.index, pending.seed);
       save.shift = createShift(pending.mode, pending.index, pending.seed,
-        pending.mode === 'campaign' ? missions[pending.index].seconds : 600, pending.career, Date.now());
+        pending.mode === 'campaign' ? missions[pending.index].seconds : infiniteGeneration.seconds, pending.career, Date.now());
+      queue = queueForShift(save.shift);
       pending = null;
       last = null;
       clearInspection();
@@ -241,6 +241,7 @@ function perform(action: string) {
       if (shift.end) {
         afterFinish(shift);
       } else if (decision) {
+        extendQueue(shift, queue);
         last = decision;
         clearInspection();
         store();
@@ -250,7 +251,7 @@ function perform(action: string) {
       break;
     }
     case 'close-shift':
-      if (!shift || shift.end || !window.confirm('Encerrar o turno agora? A fila pendente entrará no relatório.')) return;
+      if (!shift || shift.end || !window.confirm(shift.continuous ? 'Encerrar o turno agora?' : 'Encerrar o turno agora? A fila pendente entrará no relatório.')) return;
       finishShift(shift, 'closed', queue.length);
       afterFinish(shift);
       break;

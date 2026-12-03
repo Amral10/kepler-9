@@ -7,4 +7,4 @@ Este repositório contém o jogo independente de fiscalização por documentos. 
 - `src/main.ts`, `src/view.ts` e `src/style.css` cuidam da interação e da apresentação.
 - `public/arte/` contém as artes que o jogo usa. Mantenha os caminhos compatíveis com o build web e o HTML offline.
 
-Execute `npm ci` para instalar as dependências, `npm run dev` para abrir o jogo na porta 5174 e `npm test` para conferir as regras. Execute `npm run offline` para verificar a compilação e gerar `dist/jogar.html` com as artes incorporadas.
+Execute `npm ci` para instalar as dependências, `npm run dev` para abrir o jogo na porta 5175 e `npm test` para conferir as regras. Execute `npm run offline` para verificar a compilação e gerar `dist/jogar.html` com as artes incorporadas.

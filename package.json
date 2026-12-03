@@ -7,7 +7,7 @@
     "node": ">=20.19.0"
   },
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 5174",
+    "dev": "vite --host 127.0.0.1 --port 5175",
     "build": "tsc --noEmit && vite build",
     "test": "node --import ./tests/register.mjs --test tests/*.test.ts",
     "preview": "vite preview --host 127.0.0.1 --port 4174",
