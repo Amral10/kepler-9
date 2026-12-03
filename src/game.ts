@@ -1,4 +1,4 @@
-import { currentRosterVersion, infiniteBatchSize, infiniteGeneration, makeQueue, reasons, shiftDate, shiftRules, violations, type Case, type DocumentKind, type Reason, type Rules } from './cases.ts';
+import { currentRosterVersion, infiniteBatchSize, infiniteGeneration, makeQueue, reasons, shiftDate, shiftRules, violations, type Case, type DocumentKind, type Reason, type Rules } from './cases.js';
 
 export type Mode = 'campaign' | 'infinite';
 export type Verdict = 'allow' | 'deny';

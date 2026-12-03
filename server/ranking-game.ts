@@ -1,5 +1,5 @@
-import { infiniteGeneration, reasons } from '../src/cases.ts';
-import { createShift, finishShift, initialCareer, nextCareer, queueForShift, recordDecision } from '../src/game.ts';
+import { infiniteGeneration, reasons } from '../src/cases.js';
+import { createShift, finishShift, initialCareer, nextCareer, queueForShift, recordDecision } from '../src/game.js';
 import type { RankingCommand, RankingMove, RankedRun } from '../src/ranking-types.ts';
 
 export const rankingSeason = 1;

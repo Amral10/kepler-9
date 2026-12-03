@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { neon, NeonDbError, type NeonQueryFunction } from '@neondatabase/serverless';
-import { advanceRankedRun, canContinue, parseRankingCommand, rankingSeason } from '../server/ranking-game.ts';
+import { advanceRankedRun, canContinue, parseRankingCommand, rankingSeason } from '../server/ranking-game.js';
 import type { RankedRun, RankedSession } from '../src/ranking-types.ts';
 
 const headers = { 'Cache-Control': 'no-store' };

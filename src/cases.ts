@@ -1,5 +1,5 @@
-import { accessoryStories } from './accessory-stories.ts';
-import { adjustedDayEventVersion, dayEventIrregularityChance, dayEventVersion, drawDayEvent, manifestLots, type DayEvent } from './day-events.ts';
+import { accessoryStories } from './accessory-stories.js';
+import { adjustedDayEventVersion, dayEventIrregularityChance, dayEventVersion, drawDayEvent, manifestLots, type DayEvent } from './day-events.js';
 
 export const documentNames = {
   passport: 'Passaporte',
