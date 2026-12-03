@@ -30,7 +30,8 @@ let armed: Verdict | null = null;
 let stamped: Verdict | null = null;
 let reason: Reason | '' = '';
 let last: Decision | null = save.shift?.decisions.at(-1) ?? null;
-let drag: { kind: 'paper'; paper: DocumentKind } | { kind: 'stamp'; stamp: Verdict } | null = null;
+let draggedPaper: DocumentKind | null = null;
+let stampDrag: { pointer: number; verdict: Verdict; x: number; y: number; preview: HTMLElement | null } | null = null;
 let storageAvailable = !!storage;
 let rankedSession: RankedSession | null = null;
 let rankedToken = '';
@@ -167,6 +168,7 @@ function checkTime() {
 }
 
 function paint(focus?: string) {
+  if (stampDrag?.preview) clearStampDrag();
   const active = document.activeElement as HTMLElement | null;
   const dataset = active && app.contains(active) ? Object.entries(active.dataset).find(([key]) =>
     ['action', 'evidence', 'reference', 'stamp', 'open', 'return'].includes(key)) : undefined;
@@ -200,6 +202,7 @@ function paint(focus?: string) {
 }
 
 function navigate(next: Screen) {
+  clearStampDrag();
   screen = next;
   paint('#conteudo');
   window.scrollTo(0, 0);
@@ -255,26 +258,32 @@ function chooseEvidence(control: HTMLElement) {
   paint();
 }
 
-function arm(verdict: Verdict) {
-  if (stamped) return;
-  armed = verdict;
-  if (verdict === 'allow') reason = '';
-  const shift = save.shift!;
-  if (!shift.slots.includes('passport')) {
-    openPaper('passport', 0);
-    app.querySelector<HTMLElement>(verdict === 'deny' ? '#reason' : '[data-stamp-target]')?.focus();
-  } else paint(verdict === 'deny' ? '#reason' : undefined);
+function showReasons() {
+  const dialog = app.querySelector<HTMLDialogElement>('#reason-dialog');
+  if (!dialog || dialog.open) return;
+  dialog.showModal();
+  const options = dialog.querySelectorAll<HTMLButtonElement>('[data-reason]');
+  (Array.from(options).find(option => option.dataset.reason === reason) ?? options[0])?.focus();
 }
 
-function applyStamp() {
-  if (!armed || stamped || !save.shift?.slots.includes('passport')) return;
-  if (armed === 'deny' && !reason) {
-    const hint = app.querySelector('#stamp-hint');
-    if (hint) hint.textContent = 'Selecione o motivo da recusa para aplicar o carimbo.';
-    app.querySelector<HTMLElement>('#reason')?.focus();
+function arm(verdict: Verdict) {
+  if (stamped || !save.shift || save.shift.end) return;
+  armed = verdict;
+  if (verdict === 'allow') reason = '';
+  if (!save.shift.slots.includes('passport')) openPaper('passport', 0);
+  else paint(verdict === 'deny' ? '[data-stamp="deny"]' : '[data-stamp-target]');
+  if (verdict === 'deny') showReasons();
+  else app.querySelector<HTMLElement>('[data-stamp-target]')?.focus({ preventScroll: true });
+}
+
+function applyStamp(verdict: Verdict) {
+  if (stamped || !save.shift || save.shift.end || !save.shift.slots.includes('passport')) return;
+  if (verdict === 'deny' && !reason) {
+    arm(verdict);
     return;
   }
-  stamped = armed;
+  armed = stamped = verdict;
+  if (verdict === 'allow') reason = '';
   paint('[data-action="submit-verdict"]');
 }
 
@@ -350,8 +359,8 @@ function perform(action: string) {
       comparison = '';
       paint('#counter-title');
       break;
-    case 'apply-stamp':
-      applyStamp();
+    case 'choose-reason':
+      if (armed === 'deny' && !stamped) showReasons();
       break;
     case 'undo-stamp':
       stamped = null;
@@ -410,11 +419,18 @@ function perform(action: string) {
 app.addEventListener('click', event => {
   const control = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
   if (!control || control.disabled || rankingBusy) return;
-  const { action, open, stamp, evidence, reference: destination, return: paper } = control.dataset;
-  if (action) perform(action);
+  const { action, open, stamp, reason: choice, evidence, reference: destination, return: paper } = control.dataset;
+  if (action === 'apply-stamp') {
+    if (event.detail === 0 && armed) applyStamp(armed);
+  } else if (action) perform(action);
   else if (open) openPaper(open as DocumentKind);
   else if (paper) returnPaper(paper as DocumentKind);
   else if (stamp) arm(stamp as Verdict);
+  else if (choice && Object.hasOwn(reasons, choice) && armed === 'deny' && !stamped) {
+    reason = choice as Reason;
+    app.querySelector<HTMLDialogElement>('#reason-dialog')?.close();
+    paint('[data-stamp-target]');
+  }
   else if (evidence) chooseEvidence(control);
   else if (destination) {
     reference = destination as Reference;
@@ -439,7 +455,6 @@ app.addEventListener('change', event => {
     noteCaseId = control.value;
     paint();
   }
-  if (control.id === 'reason') reason = Object.hasOwn(reasons, control.value) ? control.value as Reason : '';
 });
 
 app.addEventListener('input', event => {
@@ -452,26 +467,20 @@ app.addEventListener('input', event => {
   }
 });
 
-function dropTarget(event: DragEvent) {
-  const node = event.target as HTMLElement;
-  if (drag?.kind === 'stamp' && !stamped) return node.closest<HTMLElement>('[data-stamp-target]');
-  if (drag?.kind === 'paper') return node.closest<HTMLElement>('[data-slot], [data-tray]');
-  return null;
+function paperTarget(event: DragEvent) {
+  return draggedPaper && (event.target as HTMLElement).closest<HTMLElement>('[data-slot], [data-tray]');
 }
 
 app.addEventListener('dragstart', event => {
-  const control = (event.target as HTMLElement).closest<HTMLElement>('[data-drag-doc], [data-stamp]');
-  if (rankingBusy || !control || !event.dataTransfer || (control instanceof HTMLButtonElement && control.disabled)) return;
-  const { dragDoc, stamp } = control.dataset;
-  if (!dragDoc && !stamp) return;
-  drag = dragDoc ? { kind: 'paper', paper: dragDoc as DocumentKind } : { kind: 'stamp', stamp: stamp as Verdict };
-  event.dataTransfer.setData('text/plain', drag.kind === 'paper' ? drag.paper : drag.stamp);
+  const control = (event.target as HTMLElement).closest<HTMLElement>('[data-drag-doc]');
+  if (rankingBusy || !control?.dataset.dragDoc || !event.dataTransfer) return;
+  draggedPaper = control.dataset.dragDoc as DocumentKind;
+  event.dataTransfer.setData('text/plain', draggedPaper);
   event.dataTransfer.effectAllowed = 'move';
-  app.classList.toggle('carrying-stamp', drag.kind === 'stamp');
 });
 
 app.addEventListener('dragover', event => {
-  const target = dropTarget(event);
+  const target = paperTarget(event);
   if (!target) return;
   event.preventDefault();
   if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
@@ -479,31 +488,81 @@ app.addEventListener('dragover', event => {
   target.classList.add('drop-ready');
 });
 
-function clearDrag() {
-  drag = null;
-  app.classList.remove('carrying-stamp');
-  app.querySelectorAll('.drop-ready').forEach(node => node.classList.remove('drop-ready'));
+function clearPaperDrag() {
+  draggedPaper = null;
+  app.querySelectorAll('.paper-slot.drop-ready, .paper-tray.drop-ready').forEach(node => node.classList.remove('drop-ready'));
 }
 
-app.addEventListener('dragend', clearDrag);
+app.addEventListener('dragend', clearPaperDrag);
 app.addEventListener('drop', event => {
-  const target = dropTarget(event);
-  const item = drag;
-  clearDrag();
-  if (rankingBusy || !target || !item) return;
+  const target = paperTarget(event);
+  const paper = draggedPaper;
+  clearPaperDrag();
+  if (rankingBusy || !target || !paper) return;
   event.preventDefault();
-  if (item.kind === 'paper') {
-    if (target.hasAttribute('data-tray')) returnPaper(item.paper);
-    else openPaper(item.paper, Number(target.dataset.slot) as Slot);
-  } else {
-    armed = item.stamp;
-    if (armed === 'allow') reason = '';
-    if (armed === 'deny' && !reason) {
-      paint('#reason');
-      return;
-    }
-    applyStamp();
+  if (target.hasAttribute('data-tray')) returnPaper(paper);
+  else openPaper(paper, Number(target.dataset.slot) as Slot);
+});
+
+function clearStampDrag() {
+  const current = stampDrag;
+  if (!current) return;
+  stampDrag = null;
+  current.preview?.remove();
+  app.classList.remove('carrying-stamp');
+  app.querySelector('[data-stamp-target]')?.classList.remove('drop-ready');
+  if (app.hasPointerCapture(current.pointer)) app.releasePointerCapture(current.pointer);
+}
+
+app.addEventListener('pointerdown', event => {
+  const control = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-stamp]');
+  if (event.button !== 0 || !event.isPrimary || rankingBusy || !control || control.disabled) return;
+  stampDrag = { pointer: event.pointerId, verdict: control.dataset.stamp as Verdict, x: event.clientX, y: event.clientY, preview: null };
+  // Keep tracking touch drags even after the pointer leaves the tool.
+  control.setPointerCapture(event.pointerId);
+});
+
+function stampTarget(event: PointerEvent) {
+  return document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-stamp-target]');
+}
+
+app.addEventListener('pointermove', event => {
+  const current = stampDrag;
+  if (!current || current.pointer !== event.pointerId) return;
+  if (!current.preview) {
+    if (Math.hypot(event.clientX - current.x, event.clientY - current.y) < 6) return;
+    app.setPointerCapture(event.pointerId);
+    if (!save.shift?.slots.includes('passport')) openPaper('passport', 0);
+    if (stampDrag !== current) return;
+    const tool = app.querySelector<HTMLButtonElement>(`[data-stamp="${current.verdict}"]`);
+    if (!tool) return;
+    const preview = document.createElement('div');
+    preview.className = `stamp-tool stamp-preview ${current.verdict}`;
+    preview.setAttribute('aria-hidden', 'true');
+    preview.innerHTML = tool.innerHTML;
+    app.append(preview);
+    current.preview = preview;
+    app.classList.add('carrying-stamp');
   }
+  current.preview.style.left = `${event.clientX}px`;
+  current.preview.style.top = `${event.clientY}px`;
+  app.querySelector('[data-stamp-target]')?.classList.toggle('drop-ready', !!stampTarget(event));
+});
+
+app.addEventListener('pointerup', event => {
+  const current = stampDrag;
+  if (!current || current.pointer !== event.pointerId) return;
+  const landed = current.preview && stampTarget(event);
+  clearStampDrag();
+  if (landed && !rankingBusy) applyStamp(current.verdict);
+});
+
+app.addEventListener('pointercancel', event => {
+  if (stampDrag?.pointer === event.pointerId) clearStampDrag();
+});
+
+app.addEventListener('lostpointercapture', event => {
+  if (event.target === app && stampDrag?.pointer === event.pointerId) clearStampDrag();
 });
 
 paint();

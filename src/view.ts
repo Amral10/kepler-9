@@ -43,16 +43,21 @@ export const timeLabel = (seconds: number) =>
   `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 
 export function home(shift: Shift | null, showRanking: boolean) {
-  return main('home', `<section class="title-menu">
-    <div class="brand"><h1><span>Alfândega</span><strong>Kepler-9</strong></h1><p class="edition">Edição Balcão</p></div>
-    ${button(shift ? (shift.end ? 'Ver relatório' : 'Retomar turno') : 'Jogar', shift ? 'resume' : 'levels', 'primary play')}
-    <nav class="actions" aria-label="Menu principal">
-      ${button('Modo Infinito', 'infinite')}
-      ${showRanking ? button('Ranking global', 'ranking', 'text-button') : ''}
-      ${button('Campanha', 'levels', 'text-button')}
-      ${button('Manual', 'help', 'text-button')}
+  return main('home', `<section class="title-menu" aria-labelledby="game-title">
+    <div class="brand">
+      <span class="brand-orbit" aria-hidden="true"></span>
+      <h1 id="game-title"><span>Alfândega</span> <strong>Kepler-9</strong></h1>
+    </div>
+    <nav class="home-actions" aria-label="Menu principal">
+      ${shift ? button(shift.end ? 'Ver relatório' : 'Retomar turno', 'resume', 'primary home-resume') : ''}
+      <button class="home-mode" data-action="levels"><span><strong>Campanha</strong><small>Turnos com regras progressivas</small></span><span aria-hidden="true">→</span></button>
+      <button class="home-mode" data-action="infinite"><span><strong>Modo Infinito</strong><small>Novas filas a cada dia</small></span><span aria-hidden="true">→</span></button>
+      <div class="home-links">
+        ${showRanking ? button('Ranking global', 'ranking', 'text-button') : ''}
+        ${button('Manual', 'help', 'text-button')}
+      </div>
     </nav>
-  </section><div class="title-cabin" aria-hidden="true"><img src="${art('cabine')}" alt="" width="1254" height="1254"></div>`);
+  </section><div class="title-cabin" aria-hidden="true"><img src="${art('cabine')}" alt="" width="1254" height="1254" fetchpriority="high"></div>`);
 }
 
 export function levels(career: Career, shift: Shift | null) {
@@ -225,6 +230,7 @@ function counter(vm: DeskView) {
         ${paper ? openPaper(paper, vm) : '<p class="empty-slot">Coloque um papel aqui</p>'}
       </div>`;
     }).join('')}</div>
+    ${stampStation(vm)}
     <div class="compare-bar"><p id="comparison" role="status">${vm.selected ? `Selecionado: ${escape(vm.selected.label)}. Escolha outro campo.`
       : escape(vm.comparison || 'Confira os nomes, a rota, a foto ou a validade.')}</p>
       ${vm.selected || vm.comparison ? button('Limpar', 'clear-evidence', 'text-button') : ''}</div>
@@ -233,24 +239,34 @@ function counter(vm: DeskView) {
 }
 
 function stampStation(vm: DeskView) {
-  const select = vm.armed === 'deny' || vm.stamped === 'deny';
   return `<section class="stamp-station" aria-label="Carimbos">
     <div class="stamp-tools">
-      <button class="stamp-tool allow" data-stamp="allow" draggable="true" aria-pressed="${vm.armed === 'allow'}" ${vm.stamped ? 'disabled' : ''}>Aprovar</button>
-      <button class="stamp-tool deny" data-stamp="deny" draggable="true" aria-pressed="${vm.armed === 'deny'}" ${vm.stamped ? 'disabled' : ''}>Recusar</button>
+      <button class="stamp-tool allow" data-stamp="allow" aria-pressed="${vm.armed === 'allow'}" ${vm.stamped ? 'disabled' : ''}><span>Aprovar</span></button>
+      <button class="stamp-tool deny" data-stamp="deny" aria-pressed="${vm.armed === 'deny'}" ${vm.stamped ? 'disabled' : ''}><span>Recusar</span></button>
     </div>
-    ${select ? `<label class="reason-label">Motivo da recusa<select id="reason" ${vm.stamped ? 'disabled' : ''}>
-      <option value="">Selecione um motivo</option>${Object.entries(reasons).map(([key, reason]) =>
-        `<option value="${key}" ${vm.reason === key ? 'selected' : ''}>${reason}</option>`).join('')}
-    </select></label>` : ''}
-    <p id="stamp-hint" class="small" role="status">${vm.stamped ? 'Carimbo aplicado. Devolva os papéis para registrar a decisão.'
-      : vm.armed ? 'Clique na área do carimbo do passaporte ou arraste o carimbo até ela.'
-      : 'Escolha um carimbo quando concluir a conferência.'}</p>
+    <div class="stamp-instructions">
+      <p id="stamp-hint" class="small" role="status">${vm.stamped ? 'Carimbo aplicado. Devolva os papéis para registrar a decisão.'
+        : vm.armed === 'deny' && !vm.reason ? 'Escolha um motivo, depois arraste o carimbo de recusa.'
+        : 'Arraste o carimbo até a área marcada no passaporte.'}</p>
+      ${vm.armed === 'deny' && !vm.stamped ? button(vm.reason ? reasons[vm.reason] : 'Escolher motivo', 'choose-reason', 'text-button reason-button') : ''}
+      ${vm.stamped === 'deny' && vm.reason ? `<p class="small stamp-reason">${reasons[vm.reason]}</p>` : ''}
+    </div>
     <div class="actions">
       ${vm.stamped ? button('Desfazer carimbo', 'undo-stamp', 'text-button') : ''}
       <button class="primary" data-action="submit-verdict" ${vm.stamped ? '' : 'disabled'}>Devolver papéis</button>
     </div>
   </section>`;
+}
+
+function reasonDialog(reason: Reason | '') {
+  return `<dialog id="reason-dialog" aria-labelledby="reason-title">
+    <form method="dialog" class="reason-heading">
+      <h2 id="reason-title">Motivo da recusa</h2>
+      <button class="secondary" aria-label="Fechar motivos" value="cancel">Fechar</button>
+    </form>
+    <div class="reason-options">${Object.entries(reasons).map(([key, label]) =>
+      `<button type="button" data-reason="${key}" aria-pressed="${reason === key}">${label}</button>`).join('')}</div>
+  </dialog>`;
 }
 
 export function desk(vm: DeskView) {
@@ -266,7 +282,8 @@ export function desk(vm: DeskView) {
       </div></details>
     </div>
   </header>
-  <div class="workspace inspection-workspace">${traveler(vm)}<div class="bench">${counter(vm)}${stampStation(vm)}</div></div>`);
+  <div class="workspace inspection-workspace">${traveler(vm)}<div class="bench">${counter(vm)}</div></div>
+  ${reasonDialog(vm.reason)}`);
 }
 
 export function report(shift: Shift, total: number, ranked?: RankingEntry & { canContinue: boolean }) {
@@ -339,7 +356,7 @@ export const manual = () => `<dialog id="ajuda" aria-labelledby="manual-title">
     <li>Abra os papéis pela bandeja ou arraste-os para um dos dois espaços. Use ↙ para recolher um papel.</li>
     <li>Clique em dois campos para comparar. Cruze a validade com a data do regulamento, a foto com o botão “Comparar rosto” ou o destino com a declaração do viajante.</li>
     <li>Pergunte por outros papéis se faltar algo. A resposta pode trazer um documento novo para a bandeja.</li>
-    <li>Escolha Aprovar ou Recusar. Em caso de recusa, selecione o motivo. Aplique o carimbo no passaporte e devolva os papéis para concluir.</li>
+    <li>Arraste o carimbo até a área marcada no passaporte. Para recusar, escolha primeiro um motivo na janela. Depois, devolva os papéis. Pelo teclado, selecione o carimbo e pressione Enter na área marcada.</li>
   </ol>
   <p>Uma decisão correta rende 5 créditos. Erros custam créditos e confiança. A licença é suspensa se a confiança zerar ou o caixa ficar negativo.</p>
   <p>Cada turno tem uma taxa de 4 créditos e uma cobrança de 2 por viajante não atendido. O relógio continua correndo ao sair do balcão.</p>
