@@ -1,42 +1,62 @@
-import { infiniteGeneration, reasons } from '../src/cases.js';
+import { infiniteGeneration } from '../src/cases.js';
 import { createShift, finishShift, initialCareer, nextCareer, queueForShift, recordDecision } from '../src/game.js';
+import { parseRankingAvatar } from '../src/ranking-avatar.js';
+import { canAdvanceRankedDay, parseRankedDays, parseRankedVerdict, replayRankedDays, scoreRankedDay } from '../src/ranked-batch.js';
 import type { RankingCommand, RankingMove, RankedRun } from '../src/ranking-types.ts';
 
 export const rankingSeason = 1;
-const lastDay = 9999;
 
 export function parseRankingCommand(input: unknown): RankingCommand | null {
   if (!input || typeof input !== 'object' || !('action' in input)) return null;
   const body = input as Record<string, unknown>;
-  if (body.action === 'create') {
+  const { revision } = body;
+  const validRevision = typeof revision === 'number' && Number.isSafeInteger(revision) && revision >= 0;
+  if (body.action === 'create' || body.action === 'profile') {
     if (typeof body.nickname !== 'string') return null;
     const nickname = body.nickname.normalize('NFC').trim();
-    return /^[\p{L}\p{N}][\p{L}\p{M}\p{N} _.-]{1,23}$/u.test(nickname) ? { action: 'create', nickname } : null;
+    if (!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} _.-]{1,23}$/u.test(nickname)) return null;
+    const avatar = parseRankingAvatar(body.avatar);
+    if (body.action === 'profile') {
+      return avatar && validRevision ? { action: 'profile', nickname, avatar, revision } : null;
+    }
+    if (avatar) return { action: 'create', nickname, avatar };
+    return body.avatar === undefined ? { action: 'create', nickname } : null;
   }
   if (body.action === 'sync') return { action: 'sync' };
-  const { revision, candidate, verdict, reason, questioned } = body;
-  if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 0) return null;
-  if (body.action === 'begin' || body.action === 'close') return { action: body.action, revision };
-  if (body.action !== 'decision' || typeof candidate !== 'string' || candidate.length > 128
-      || typeof questioned !== 'boolean') return null;
-  if (verdict === 'allow' && reason === '') return { action: 'decision', revision, candidate, verdict, reason, questioned };
-  if (verdict === 'deny' && typeof reason === 'string' && Object.hasOwn(reasons, reason)) {
-    return { action: 'decision', revision, candidate, verdict, reason: reason as keyof typeof reasons, questioned };
+  if (!validRevision) return null;
+  if (body.action === 'begin' || body.action === 'close' || body.action === 'start-batch') return { action: body.action, revision };
+  if (body.action === 'finish-batch') {
+    const days = parseRankedDays(body.days);
+    return days?.at(-1)?.endedBy ? { action: 'finish-batch', revision, days } : null;
   }
-  return null;
+  const decision = body.action === 'decision' && parseRankedVerdict(body);
+  return decision ? { action: 'decision', revision, ...decision } : null;
 }
 
 export function canContinue(run: RankedRun) {
   const shift = run.shift;
-  return !shift || (shift.end === 'time' && shift.index < lastDay && shift.decisions.some(decision => decision.correct));
+  return !shift || (!run.buffered && canAdvanceRankedDay(shift));
 }
 
 export function advanceRankedRun(run: RankedRun, move: RankingMove, now: number): RankedRun | null {
+  if (move.action === 'profile') {
+    const current = advanceRankedRun(run, { action: 'sync' }, now)!;
+    return { ...current, nickname: move.nickname, avatar: move.avatar };
+  }
   const shift = run.shift;
+  if (move.action === 'finish-batch') {
+    const finished = replayRankedDays(run, move.days, now);
+    return finished?.shift?.end ? finished : null;
+  }
+  if (run.buffered) return move.action === 'sync' || (move.action === 'start-batch' && !shift?.end) ? run : null;
+  if (move.action === 'start-batch') {
+    const started = shift && !shift.end ? run : advanceRankedRun(run, { action: 'begin' }, now);
+    return started?.shift && !started.shift.end ? { ...started, buffered: true } : null;
+  }
   if (shift && !shift.end && now >= shift.deadline) {
     const ended = structuredClone(shift);
     finishShift(ended, 'time', 0);
-    return settle(run, ended);
+    return scoreRankedDay(run, ended);
   }
   if (move.action === 'sync') return run;
   if (move.action === 'begin') {
@@ -54,15 +74,5 @@ export function advanceRankedRun(run: RankedRun, move: RankingMove, now: number)
     updated.questioned = move.questioned;
     if (!recordDecision(updated, queue, move.verdict, move.reason, now)) return null;
   }
-  return updated.end ? settle(run, updated) : { ...run, shift: updated };
-}
-
-function settle(run: RankedRun, shift: NonNullable<RankedRun['shift']>): RankedRun {
-  const correct = shift.decisions.filter(decision => decision.correct).length;
-  return {
-    ...run,
-    shift,
-    correct: run.correct + correct,
-    days: run.days + Number(shift.end === 'time' && correct > 0),
-  };
+  return updated.end ? scoreRankedDay(run, updated) : { ...run, shift: updated };
 }

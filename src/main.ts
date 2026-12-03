@@ -2,10 +2,14 @@ import './style.css';
 import { infiniteGeneration, missions, reasons, type Case, type DocumentKind, type Reason } from './cases.ts';
 import { approvedShift, availablePapers, compareFields, createShift, extendQueue, finishShift, initialCareer, nextCareer,
   queueForShift, readSave, recordDecision, rulesForShift, writeSave, type Career, type Decision, type Mode, type Shift, type Slot, type Verdict } from './game.ts';
-import { briefing, desk, escape, home, levels, manual, rankingView, report, timeLabel, type Evidence, type Reference, type Screen } from './view.ts';
+import { briefing, desk, escape, home, levels, manual, rankingAvatarCount, rankingAvatarDescription,
+  rankingAvatarOptions, rankingPortrait, rankingView, report, timeLabel, type Evidence, type Reference, type Screen } from './view.ts';
 
-import { rankedTokenKey, rankingAvailable, rankingRequest, type Leaderboard, type RankedSessionResponse } from './ranking.ts';
-import type { RankedSession, RankingEntry, RankingMove } from './ranking-types.ts';
+import { avatarLabels, avatarOptions, defaultRankingAvatar, parseRankingAvatar, randomRankingAvatar, type RankingAvatar } from './ranking-avatar.ts';
+import { readRankedDraft, rankedDraftKey, rankedTokenKey, rankingAvailable, rankingRequest, RankingRequestError,
+  type Leaderboard, type RankedDraft, type RankedSessionResponse } from './ranking.ts';
+import { canAdvanceRankedDay, nextRankedDay, rankedDuration, replayRankedDays, scoreRankedDay } from './ranked-batch.ts';
+import type { RankedRun, RankedSession, RankingEntry, RankingMove } from './ranking-types.ts';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 function browserStorage(): Storage | undefined {
@@ -41,11 +45,17 @@ try {
   storageAvailable = false;
 }
 let rankedClockOffset = 0;
+let rankedDraft: RankedDraft | null = null;
+let rankedLocalRun: RankedRun | null = null;
 let rankingBusy = false;
 let rankingMessage = '';
 let rankingEntries: RankingEntry[] | null = null;
 let rankingOnline = false;
 let rankingNickname = '';
+let rankingAvatar = { ...defaultRankingAvatar };
+let rankingCategory: keyof RankingAvatar = 'head';
+let rankingSearch = '';
+let rankingProfileDirty = false;
 
 const isRanked = () => save !== localSave;
 
@@ -72,7 +82,6 @@ function stopRankedView() {
   queue = save.shift ? queueForShift(save.shift) : [];
   last = save.shift?.decisions.at(-1) ?? null;
   pending = null;
-  rankedSession = null;
   clearInspection();
 }
 
@@ -94,18 +103,45 @@ async function rankingTask(task: () => Promise<void>) {
 function openRanking() {
   stopRankedView();
   navigate('ranking');
+  refreshRanking();
+}
+
+async function loadLeaderboard() {
+  const { entries } = await rankingRequest<Leaderboard>(undefined, rankedToken);
+  rankingEntries = entries;
+  rankingOnline = true;
+}
+
+function refreshRanking() {
   void rankingTask(async () => {
-    const { entries } = await rankingRequest<Leaderboard>();
-    rankingEntries = entries;
-    rankingOnline = true;
+    let sessionError: unknown;
+    if (rankedToken) {
+      try {
+        rememberRankedSession(await rankingRequest<RankedSessionResponse>({ action: 'sync' }, rankedToken));
+      } catch (error) {
+        if (error instanceof RankingRequestError && (error.status === 401 || error.status === 404)) {
+          rankedSession = null;
+          rankedToken = '';
+          try {
+            storage?.removeItem(rankedTokenKey);
+          } catch {
+            storageAvailable = false;
+          }
+        } else {
+          sessionError = error;
+        }
+      }
+    }
+    await loadLeaderboard();
+    if (sessionError) throw sessionError;
   });
 }
 
-function updateRankedSession(session: RankedSessionResponse) {
-  const previous = isRanked() ? save.shift : null;
-  const shift = session.run.shift;
+function rememberRankedSession(session: RankedSessionResponse) {
   if (session.token) {
+    clearRankedDraft();
     rankedToken = session.token;
+    rankingProfileDirty = false;
     try {
       storage?.setItem(rankedTokenKey, rankedToken);
     } catch {
@@ -113,7 +149,22 @@ function updateRankedSession(session: RankedSessionResponse) {
     }
   }
   rankedSession = session;
+  if (!rankingProfileDirty) {
+    rankingNickname = session.run.nickname;
+    rankingAvatar = parseRankingAvatar(session.run.avatar) ?? { ...defaultRankingAvatar };
+  }
+}
+
+function updateRankedSession(session: RankedSessionResponse) {
+  const previous = isRanked() ? save.shift : null;
+  rememberRankedSession(session);
   rankedClockOffset = session.serverNow - performance.now();
+  if (session.run.buffered && session.run.shift && !session.run.shift.end) {
+    restoreRankedDraft(session.run, session.run.shift.deadline);
+  } else if (session.run.buffered && session.run.shift?.end) {
+    clearRankedDraft();
+  }
+  const shift = rankedLocalRun?.shift ?? session.run.shift;
   save = { ...localSave, shift };
   if (!shift) {
     prepare('infinite', 0, initialCareer(), session.run.seed);
@@ -140,6 +191,62 @@ function sendRankedMove(move: RankingMove) {
   });
 }
 
+const rankedNow = () => Math.floor(performance.now() + rankedClockOffset);
+
+function clearRankedDraft() {
+  rankedLocalRun = null;
+  rankedDraft = null;
+  try {
+    storage?.removeItem(rankedDraftKey);
+  } catch {
+    storageAvailable = false;
+  }
+}
+
+function persistRankedDraft() {
+  try {
+    storage?.setItem(rankedDraftKey, JSON.stringify(rankedDraft));
+  } catch {
+    storageAvailable = false;
+  }
+}
+
+function restoreRankedDraft(run: RankedRun, deadline: number) {
+  const previous = rankedDraft?.token === rankedToken && rankedDraft.deadline === deadline
+    ? rankedDraft : readRankedDraft(storage, rankedToken, deadline);
+  const replayed = previous && replayRankedDays(run, previous.days, rankedNow());
+  if (previous && !replayed) throw new Error('O progresso local ficou pendente. Sincronize e tente retomar a partida.');
+  rankedDraft = previous ?? {
+    token: rankedToken, deadline, days: [{ startedAt: deadline - rankedDuration, decisions: [], endedBy: null }],
+    finalized: false,
+  };
+  rankedLocalRun = replayed || { ...run, shift: structuredClone(run.shift) };
+}
+
+function beginLocalRankedDay(shift: Shift) {
+  const now = Math.max(rankedNow(), shift.deadline);
+  const next = nextRankedDay(shift, now);
+  rankedDraft!.days.push({ startedAt: now, decisions: [], endedBy: null });
+  rankedLocalRun = { ...rankedLocalRun!, shift: next };
+  save.shift = next;
+  queue = queueForShift(next);
+  pending = null;
+  last = null;
+  clearInspection();
+  persistRankedDraft();
+  navigate('desk');
+}
+
+function finishLocalRankedDay(shift: Shift, endedBy: 'time' | 'closed' | 'suspended') {
+  const day = rankedDraft!.days.at(-1)!;
+  day.endedBy = endedBy;
+  if (endedBy === 'closed') day.closedAt = Math.min(rankedNow(), shift.deadline - 1);
+  rankedLocalRun = scoreRankedDay(rankedLocalRun!, shift);
+  rankedDraft!.finalized = !canAdvanceRankedDay(shift);
+  persistRankedDraft();
+  navigate('report');
+}
+
 function afterFinish(shift: Shift) {
   if (shift.mode === 'campaign' && shift.index === save.career.next && approvedShift(shift, queue.length)) {
     save.career = nextCareer(shift);
@@ -149,11 +256,20 @@ function afterFinish(shift: Shift) {
 }
 
 function checkTime() {
+  if (isRanked() && rankedDraft?.finalized && screen === 'report' && !rankingBusy && !rankingMessage) {
+    sendRankedMove({ action: 'finish-batch', days: rankedDraft.days });
+    return;
+  }
   const shift = save.shift;
   if (!shift || shift.end) return;
-  const now = isRanked() ? performance.now() + rankedClockOffset : Date.now();
+  const now = isRanked() ? rankedNow() : Date.now();
   const seconds = Math.max(0, Math.ceil((shift.deadline - now) / 1000));
   if (seconds <= 0 && isRanked()) {
+    if (rankedDraft) {
+      finishShift(shift, 'time', queue.length);
+      finishLocalRankedDay(shift, 'time');
+      return;
+    }
     if (!rankingBusy && !rankingMessage) sendRankedMove({ action: 'sync' });
   } else if (seconds <= 0) {
     finishShift(shift, 'time', queue.length);
@@ -171,30 +287,40 @@ function paint(focus?: string) {
   if (stampDrag?.preview) clearStampDrag();
   const active = document.activeElement as HTMLElement | null;
   const dataset = active && app.contains(active) ? Object.entries(active.dataset).find(([key]) =>
-    ['action', 'evidence', 'reference', 'stamp', 'open', 'return'].includes(key)) : undefined;
+    ['action', 'evidence', 'reference', 'stamp', 'open', 'return', 'avatarCategory', 'avatarPiece'].includes(key)) : undefined;
   const previousMenu = app.querySelector<HTMLDetailsElement>('#shift-menu')?.open;
-  const focusSelector = dataset && dataset[1] !== undefined ? `[data-${dataset[0]}="${CSS.escape(dataset[1])}"]`
+  const focusSelector = dataset && dataset[1] !== undefined
+    ? `[data-${dataset[0].replace(/[A-Z]/g, letter => '-' + letter.toLowerCase())}="${CSS.escape(dataset[1])}"]`
     : active?.id && app.contains(active) ? `#${CSS.escape(active.id)}` : undefined;
+  const avatarScroll = app.querySelector('.avatar-scroll')?.scrollTop;
   const { shift, career } = save;
   const candidate = currentCase();
   let content = '';
   if (screen === 'home') content = home(shift, rankingAvailable);
-  if (screen === 'ranking') content = rankingView(rankingEntries, !!rankedToken, rankingOnline, rankingNickname);
+  if (screen === 'ranking') content = rankingView({
+    entries: rankingEntries, hasSession: !!rankedToken, online: rankingOnline, profileLoaded: !!rankedSession,
+    nickname: rankingNickname, avatar: rankingAvatar, category: rankingCategory, query: rankingSearch,
+    busy: rankingBusy, message: rankingMessage,
+  });
   if (screen === 'levels') content = levels(career, shift);
   if (screen === 'briefing' && pending) content = briefing(pending.mode, pending.index, pending.career, pending.seed, isRanked());
   if (screen === 'desk' && shift && candidate) content = desk({
     shift, candidate, total: queue.length, reference, noteCases: queue.slice(0, shift.decisions.length + 1), noteCaseId, selected, comparison, armed, stamped, reason, last,
   });
   if (screen === 'report' && shift) content = report(shift, queue.length, isRanked() && rankedSession
-    ? { ...rankedSession.run, canContinue: rankedSession.canContinue } : undefined);
-  if ((screen === 'ranking' || isRanked()) && (rankingBusy || rankingMessage)) {
-    const retry = isRanked() && rankingMessage
-      ? '<button class="secondary" data-action="sync-ranked">Sincronizar</button>' : '';
+    ? { ...(rankedLocalRun ?? rankedSession.run),
+      canContinue: rankedDraft ? !rankedDraft.finalized && canAdvanceRankedDay(shift) : rankedSession.canContinue,
+      local: !!rankedDraft, pending: rankedDraft?.finalized } : undefined);
+  if (isRanked() && (rankingBusy || rankingMessage)) {
+    const retry = rankingMessage ? `<button class="secondary" data-action="sync-ranked">${rankedDraft?.finalized
+      ? 'Tentar enviar de novo' : 'Sincronizar'}</button>` : '';
     content = content.replace('</main>', `<p class="ranking-notice" role="status">${escape(rankingMessage || 'Conectando ao ranking…')} ${retry}</p></main>`);
   }
   app.innerHTML = content + manual() + (storageAvailable ? '' : '<p class="storage-notice" role="status">O navegador está bloqueando o salvamento deste turno.</p>');
   const menu = app.querySelector<HTMLDetailsElement>('#shift-menu');
   if (menu && previousMenu && !focus) menu.open = true;
+  const avatarViewport = app.querySelector('.avatar-scroll');
+  if (avatarViewport && avatarScroll !== undefined) avatarViewport.scrollTop = avatarScroll;
   const target = focus ?? focusSelector;
   if (target) app.querySelector<HTMLElement>(target)?.focus({ preventScroll: true });
   if (rankingBusy) app.querySelector('#conteudo')?.setAttribute('aria-busy', 'true');
@@ -303,10 +429,20 @@ function perform(action: string) {
     case 'ranking':
       openRanking();
       break;
+    case 'refresh-ranking':
+      refreshRanking();
+      break;
+    case 'shuffle-avatar':
+      applyRankingAvatar(randomRankingAvatar(rankingAvatar));
+      break;
     case 'resume-ranked':
       if (rankedToken) {
-        void rankingTask(async () => updateRankedSession(
-          await rankingRequest<RankedSessionResponse>({ action: 'sync' }, rankedToken)));
+        void rankingTask(async () => {
+          const session = await rankingRequest<RankedSessionResponse>({ action: 'sync' }, rankedToken);
+          updateRankedSession(session.run.shift && !session.run.shift.end && !session.run.buffered
+            ? await rankingRequest<RankedSessionResponse>({ action: 'start-batch', revision: session.revision }, rankedToken)
+            : session);
+        });
       }
       break;
     case 'sync-ranked':
@@ -335,7 +471,8 @@ function perform(action: string) {
     case 'begin':
       if (!pending) return;
       if (isRanked()) {
-        sendRankedMove({ action: 'begin' });
+        if (shift && rankedDraft && !rankedDraft.finalized && canAdvanceRankedDay(shift)) beginLocalRankedDay(shift);
+        else if (!rankedDraft) sendRankedMove({ action: 'start-batch' });
         return;
       }
       if (shift && !shift.end && !window.confirm('Começar este turno vai substituir o turno em andamento. Continuar?')) return;
@@ -370,9 +507,20 @@ function perform(action: string) {
       if (!shift || !stamped) return;
       if (isRanked()) {
         const candidate = currentCase();
-        if (candidate) sendRankedMove({
-          action: 'decision', candidate: candidate.id, verdict: stamped, reason, questioned: shift.questioned,
-        });
+        if (!candidate || !rankedDraft) return;
+        const at = rankedNow();
+        const input = { candidate: candidate.id, verdict: stamped, reason, questioned: shift.questioned, at };
+        const decision = recordDecision(shift, queue, input.verdict, input.reason, at);
+        if (decision) rankedDraft.days.at(-1)!.decisions.push(input);
+        if (shift.end) finishLocalRankedDay(shift, decision ? 'suspended' : 'time');
+        else if (decision) {
+          extendQueue(shift, queue);
+          last = decision;
+          clearInspection();
+          persistRankedDraft();
+          paint('#conteudo');
+          window.scrollTo(0, 0);
+        }
         return;
       }
       const decision = recordDecision(shift, queue, stamped, reason, Date.now());
@@ -391,7 +539,11 @@ function perform(action: string) {
     case 'close-shift':
       if (isRanked()) {
         if (shift && !shift.end && window.confirm('Encerrar a partida ranqueada agora? O ranking registrará os acertos. A classificação do dia exige completar o tempo.')) {
-          sendRankedMove({ action: 'close' });
+          if (!rankedDraft) return;
+          const end = rankedNow() >= shift.deadline ? 'time' : 'closed';
+          finishShift(shift, end, queue.length);
+          finishLocalRankedDay(shift, end);
+          if (end === 'time' && !rankedDraft.finalized) perform('end-ranked');
         }
         return;
       }
@@ -399,10 +551,19 @@ function perform(action: string) {
       finishShift(shift, 'closed', queue.length);
       afterFinish(shift);
       break;
+    case 'end-ranked':
+      if (shift?.end && rankedDraft && !rankedDraft.finalized) {
+        rankedDraft.finalized = true;
+        persistRankedDraft();
+        paint();
+      }
+      break;
     case 'next':
       if (!shift?.end) return;
       if (isRanked()) {
-        if (rankedSession?.canContinue) prepare('infinite', shift.index + 1, nextCareer(shift), shift.seed);
+        if (rankedDraft ? !rankedDraft.finalized && canAdvanceRankedDay(shift) : rankedSession?.canContinue) {
+          prepare('infinite', shift.index + 1, nextCareer(shift), shift.seed);
+        }
         return;
       }
       if (shift.mode === 'infinite') {
@@ -416,13 +577,48 @@ function perform(action: string) {
   }
 }
 
+function applyRankingAvatar(avatar: RankingAvatar) {
+  rankingAvatar = avatar;
+  rankingProfileDirty = true;
+  app.querySelector('#ranked-preview')!.innerHTML = rankingPortrait(avatar);
+  app.querySelector('#ranked-parts')!.innerHTML = rankingAvatarDescription(avatar);
+  for (const button of app.querySelectorAll<HTMLButtonElement>('[data-avatar-piece]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.avatarPiece === avatar[rankingCategory]));
+  }
+}
+
+function refreshAvatarOptions() {
+  app.querySelector('#ranked-options')!.innerHTML = rankingAvatarOptions(rankingAvatar, rankingCategory, rankingSearch);
+  app.querySelector('#ranked-options-count')!.textContent = rankingAvatarCount(rankingCategory, rankingSearch);
+  app.querySelector('.avatar-scroll')!.scrollTop = 0;
+}
+
+function selectAvatarCategory(category: keyof RankingAvatar) {
+  rankingCategory = category;
+  rankingSearch = '';
+  const search = app.querySelector<HTMLInputElement>('#ranked-search')!;
+  const categoryLabel = avatarLabels[category].toLowerCase();
+  search.value = '';
+  search.placeholder = 'Buscar ' + categoryLabel;
+  search.setAttribute('aria-label', search.placeholder);
+  app.querySelector('#ranked-options')!.setAttribute('aria-label', 'Opções de ' + categoryLabel);
+  for (const button of app.querySelectorAll<HTMLButtonElement>('[data-avatar-category]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.avatarCategory === category));
+  }
+  refreshAvatarOptions();
+}
+
 app.addEventListener('click', event => {
   const control = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
   if (!control || control.disabled || rankingBusy) return;
-  const { action, open, stamp, reason: choice, evidence, reference: destination, return: paper } = control.dataset;
+  const { action, avatarCategory, avatarPiece, open, stamp, reason: choice, evidence, reference: destination, return: paper } = control.dataset;
   if (action === 'apply-stamp') {
     if (event.detail === 0 && armed) applyStamp(armed);
   } else if (action) perform(action);
+  else if (avatarCategory && Object.hasOwn(avatarLabels, avatarCategory)) selectAvatarCategory(avatarCategory as keyof RankingAvatar);
+  else if (avatarPiece !== undefined && avatarOptions[rankingCategory].some(({ id }) => id === avatarPiece)) {
+    applyRankingAvatar({ ...rankingAvatar, [rankingCategory]: avatarPiece });
+  }
   else if (open) openPaper(open as DocumentKind);
   else if (paper) returnPaper(paper as DocumentKind);
   else if (stamp) arm(stamp as Verdict);
@@ -444,9 +640,27 @@ app.addEventListener('submit', event => {
   event.preventDefault();
   if (rankingBusy || !rankingOnline) return;
   rankingNickname = String(new FormData(form).get('nickname') ?? '').trim();
-  if (rankedToken && !window.confirm('Começar uma nova partida ranqueada vai substituir a partida que pode ser retomada neste navegador. Continuar?')) return;
-  void rankingTask(async () => updateRankedSession(
-    await rankingRequest<RankedSessionResponse>({ action: 'create', nickname: rankingNickname })));
+  const profile = { nickname: rankingNickname, avatar: rankingAvatar };
+  const newRun = !rankedToken || (event.submitter as HTMLButtonElement | null)?.value === 'new';
+  if (newRun) {
+    if (rankedToken && !window.confirm('Começar uma nova partida ranqueada vai substituir a partida que pode ser retomada neste navegador. O progresso que ainda não foi enviado ao ranking será perdido. Continuar?')) return;
+    void rankingTask(async () => updateRankedSession(
+      await rankingRequest<RankedSessionResponse>({ action: 'create', ...profile })));
+    return;
+  }
+  if (!rankedSession) return;
+  const { revision } = rankedSession;
+  void rankingTask(async () => {
+    const session = await rankingRequest<RankedSessionResponse>({ action: 'profile', revision, ...profile }, rankedToken);
+    rankingProfileDirty = false;
+    rememberRankedSession(session);
+    try {
+      await loadLeaderboard();
+      rankingMessage = 'Personagem salvo.';
+    } catch {
+      rankingMessage = 'Personagem salvo. Use Atualizar para recarregar o ranking.';
+    }
+  });
 });
 
 app.addEventListener('change', event => {
@@ -459,7 +673,13 @@ app.addEventListener('change', event => {
 
 app.addEventListener('input', event => {
   const input = event.target as HTMLTextAreaElement;
-  if (input.id === 'ranked-nickname') rankingNickname = input.value;
+  if (input.id === 'ranked-nickname') {
+    rankingNickname = input.value;
+    rankingProfileDirty = true;
+  } else if (input.id === 'ranked-search') {
+    rankingSearch = input.value;
+    refreshAvatarOptions();
+  }
   const id = input.dataset.noteCase;
   if (input.id === 'note' && save.shift && id) {
     save.shift.notes[id] = input.value.slice(0, 800);

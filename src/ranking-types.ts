@@ -1,15 +1,22 @@
 import type { Reason } from './cases.ts';
 import type { Shift, Verdict } from './game.ts';
+import type { RankingAvatar } from './ranking-avatar.ts';
 
-export interface RankingEntry {
+export interface RankingProfile {
   nickname: string;
+  avatar?: RankingAvatar | null;
+}
+
+export interface RankingEntry extends RankingProfile {
   days: number;
   correct: number;
+  current?: boolean;
 }
 
 export interface RankedRun extends RankingEntry {
   seed: number;
   shift: Shift | null;
+  buffered?: true;
 }
 
 export interface RankedSession {
@@ -19,13 +26,30 @@ export interface RankedSession {
   run: RankedRun;
 }
 
+export interface RankedVerdict {
+  candidate: string;
+  verdict: Verdict;
+  reason: Reason | '';
+  questioned: boolean;
+}
+
+export interface RankedDay {
+  startedAt: number;
+  decisions: (RankedVerdict & { at: number })[];
+  endedBy: 'time' | 'closed' | 'suspended' | null;
+  closedAt?: number;
+}
+
 export type RankingMove =
   | { action: 'sync' }
+  | ({ action: 'profile'; avatar: RankingAvatar } & RankingProfile)
   | { action: 'begin' }
+  | { action: 'start-batch' }
+  | { action: 'finish-batch'; days: RankedDay[] }
   | { action: 'close' }
-  | { action: 'decision'; candidate: string; verdict: Verdict; reason: Reason | ''; questioned: boolean };
+  | ({ action: 'decision' } & RankedVerdict);
 
 export type RankingCommand =
-  | { action: 'create'; nickname: string }
+  | ({ action: 'create' } & RankingProfile)
   | { action: 'sync' }
   | (Exclude<RankingMove, { action: 'sync' }> & { revision: number });

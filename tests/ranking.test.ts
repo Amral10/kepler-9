@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { violations } from '../src/cases.ts';
 import { queueForShift, rulesForShift } from '../src/game.ts';
-import type { RankedRun, RankingMove } from '../src/ranking-types.ts';
+import { defaultRankingAvatar } from '../src/ranking-avatar.ts';
+import { nextRankedDay } from '../src/ranked-batch.ts';
+import type { RankedDay, RankedRun, RankingMove } from '../src/ranking-types.ts';
 import { advanceRankedRun, canContinue, parseRankingCommand } from '../server/ranking-game.ts';
 
 const initial = (): RankedRun => ({ nickname: 'Fiscal 9', seed: 2319, days: 0, correct: 0, shift: null });
@@ -64,4 +66,66 @@ test('ranked commands validate nicknames, decision reasons and revisions', () =>
   assert.equal(parseRankingCommand({
     action: 'decision', revision: 1, candidate: '101', verdict: 'deny', reason: 'constructor', questioned: true,
   }), null);
+});
+
+test('character pieces are validated and profile edits preserve ranked progress', () => {
+  const avatar = { head: 'robo', body: 'infinito-72-alternativo', accessory: 'kit-carimbos' };
+  assert.deepEqual(parseRankingCommand({ action: 'create', nickname: 'Fiscal 9', avatar }), {
+    action: 'create', nickname: 'Fiscal 9', avatar,
+  });
+  for (const invalid of [{ ...avatar, head: 'constructor' }, { ...avatar, accessory: 'orbita' }, { ...avatar, body: 'missing' }]) {
+    assert.equal(parseRankingCommand({ action: 'create', nickname: 'Fiscal 9', avatar: invalid }), null);
+    assert.equal(parseRankingCommand({ action: 'profile', nickname: 'Fiscal 9', revision: 1, avatar: invalid }), null);
+  }
+  assert.equal(parseRankingCommand({ action: 'profile', nickname: 'Lúmen 9', avatar }), null);
+  const command = parseRankingCommand({ action: 'profile', nickname: ' Lúmen 9 ', revision: 2, avatar });
+  assert.deepEqual(command, { action: 'profile', nickname: 'Lúmen 9', revision: 2, avatar });
+  assert.equal(command?.action, 'profile');
+
+  const started = advanceRankedRun({ ...initial(), days: 2, correct: 14 }, { action: 'begin' }, 1000)!;
+  const scored = advanceRankedRun(started, correctMove(started), 2000)!;
+  const updated = advanceRankedRun(scored, command!, 3000)!;
+  assert.deepEqual(updated, { ...scored, nickname: 'Lúmen 9', avatar });
+  assert.equal(scored.avatar, undefined);
+
+  const expired = advanceRankedRun(updated, { ...command!, avatar: defaultRankingAvatar }, scored.shift!.deadline)!;
+  assert.equal(expired.shift!.end, 'time');
+  assert.equal(expired.days, 3);
+  assert.equal(expired.correct, 15);
+  assert.deepEqual(expired.avatar, defaultRankingAvatar);
+  assert.equal(advanceRankedRun(expired, { action: 'sync' }, scored.shift!.deadline + 1), expired);
+});
+
+test('ranked batches publish the whole run and validate the order and deadline of each day', () => {
+  const firstStarted = 1000;
+  const anchor = advanceRankedRun(initial(), { action: 'start-batch' }, firstStarted)!;
+  const first = anchor.shift!;
+  const nextStarted = first.deadline + 300;
+  const second = nextRankedDay({ ...first, credits: first.credits + 1, end: 'time' }, nextStarted);
+  const { action: _firstAction, ...firstMove } = correctMove(anchor);
+  const { action: _secondAction, ...secondMove } = correctMove({ ...anchor, shift: second });
+  const days: RankedDay[] = [
+    { startedAt: firstStarted, decisions: [{ ...firstMove, at: firstStarted + 500 }], endedBy: 'time' },
+    { startedAt: nextStarted, decisions: [{ ...secondMove, at: nextStarted + 700 }], endedBy: 'closed', closedAt: nextStarted + 900 },
+  ];
+
+  assert.equal(advanceRankedRun(anchor, { action: 'sync' }, nextStarted), anchor);
+  assert.equal(advanceRankedRun(anchor, { action: 'decision', ...firstMove }, firstStarted + 500), null);
+  const finish = parseRankingCommand({ action: 'finish-batch', revision: 1, days });
+  assert.equal(finish?.action, 'finish-batch');
+  const published = advanceRankedRun(anchor, finish!, nextStarted + 1200)!;
+  assert.equal(published.shift?.index, 1);
+  assert.equal(published.shift?.end, 'closed');
+  assert.equal(published.correct, 2);
+  assert.equal(published.days, 1);
+  assert.equal(canContinue(published), false);
+  assert.equal(advanceRankedRun(published, finish!, nextStarted + 1200), null);
+  assert.equal(anchor.shift?.decisions.length, 0);
+
+  const invalidDays = structuredClone(days);
+  invalidDays[0].decisions[0].at = first.deadline;
+  assert.equal(advanceRankedRun(anchor, { action: 'finish-batch', days: invalidDays }, nextStarted + 1200), null);
+  invalidDays[0].decisions[0] = { ...days[0].decisions[0], candidate: 'fake' };
+  assert.equal(advanceRankedRun(anchor, { action: 'finish-batch', days: invalidDays }, nextStarted + 1200), null);
+  assert.equal(advanceRankedRun(anchor, finish!, nextStarted + 800), null);
 });

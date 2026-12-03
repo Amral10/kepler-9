@@ -2,7 +2,8 @@ import { currentRosterVersion, documentNames, formatDate, infiniteGeneration, mi
 import { dayEvents, type DayEvent } from './day-events.ts';
 import { approvedShift, availablePapers, rulesForShift, type Career, type Decision, type Mode, type Shift, type Verdict } from './game.ts';
 
-import type { RankingEntry } from './ranking-types.ts';
+import { avatarLabels, avatarOptions, parseRankingAvatar, rankingPortraits, type RankingAvatar } from './ranking-avatar.ts';
+import type { RankingEntry, RankingProfile } from './ranking-types.ts';
 
 export type Screen = 'home' | 'levels' | 'briefing' | 'desk' | 'report' | 'ranking';
 export type Reference = 'rules' | 'notes';
@@ -286,7 +287,7 @@ export function desk(vm: DeskView) {
   ${reasonDialog(vm.reason)}`);
 }
 
-export function report(shift: Shift, total: number, ranked?: RankingEntry & { canContinue: boolean }) {
+export function report(shift: Shift, total: number, ranked?: RankingEntry & { canContinue: boolean; local?: boolean; pending?: boolean }) {
   const correct = shift.decisions.filter(item => item.correct).length;
   const attended = shift.decisions.length;
   const missed = shift.continuous ? 0 : total - attended;
@@ -304,6 +305,9 @@ export function report(shift: Shift, total: number, ranked?: RankingEntry & { ca
       ${shift.mode === 'campaign' && !passed && shift.end !== 'suspended' ? `<p>São necessárias ${Math.ceil(total * 2 / 3)} decisões corretas para avançar.</p>` : ''}
       ${shift.mode === 'campaign' && passed && shift.index === missions.length - 1 ? '<p>A diretoria confirmou sua licença. Campanha concluída.</p>' : ''}
       ${ranked ? `<p class="ranked-result">Dias classificados <strong>${ranked.days}</strong> · Acertos <strong>${ranked.correct}</strong></p>` : ''}
+      ${ranked?.local ? `<p class="small">${ranked.pending
+        ? 'Resultado pendente de envio ao ranking.'
+        : 'O resultado será enviado ao ranking ao encerrar a partida.'}</p>` : ''}
       <details class="audit"><summary>Ocorrências e decisões</summary>
         ${shift.decisions.length ? `<ol>${shift.decisions.map(item => `<li class="${item.correct ? 'correct' : 'incorrect'}">
           <strong>${escape(item.name)} · ${item.verdict === 'allow' ? 'Aprovado' : 'Recusado'}</strong>
@@ -312,7 +316,9 @@ export function report(shift: Shift, total: number, ranked?: RankingEntry & { ca
       </details>
       <div class="actions">
         ${ranked
-          ? `${ranked.canContinue ? button('Preparar próximo dia', 'next', 'primary') : ''}${button('Ranking global', 'ranking')}`
+          ? `${ranked.canContinue ? button('Preparar próximo dia', 'next', 'primary') : ''}
+            ${ranked.local && !ranked.pending ? button('Encerrar partida e publicar', 'end-ranked') : ''}
+            ${button('Ranking global', 'ranking')}`
           : shift.mode === 'infinite'
           ? button(shift.end === 'suspended' ? 'Recomeçar no dia 1' : 'Preparar próximo dia', 'next', 'primary')
           : !passed ? button('Repetir turno', 'next', 'primary')
@@ -323,31 +329,138 @@ export function report(shift: Shift, total: number, ranked?: RankingEntry & { ca
     </article>`);
 }
 
-export function rankingView(entries: RankingEntry[] | null, hasSession: boolean, online: boolean, nickname: string) {
-  return main('scene-page ranking-scene', `${back('home')}
-    <h1>Ranking global</h1>
-    <p class="lead">Modo Infinito · Dias classificados e, em caso de empate, decisões corretas.</p>
+export function rankingView({
+  entries, hasSession, online, profileLoaded, nickname, avatar, category, query, busy, message,
+}: {
+  entries: RankingEntry[] | null;
+  hasSession: boolean;
+  online: boolean;
+  profileLoaded: boolean;
+  nickname: string;
+  avatar: RankingAvatar;
+  category: keyof RankingAvatar;
+  query: string;
+  busy: boolean;
+  message: string;
+}) {
+  const label = avatarLabels[category].toLowerCase();
+  const ready = online && (!hasSession || profileLoaded) && !busy;
+  return main('scene-page ranking-scene', `<div class="ranking-wrap">${back('home')}
+    <h1>Perfil de fiscal</h1>
+    <p class="lead">Monte o personagem que aparece no ranking do Modo Infinito.</p>
     <div class="ranking-grid">
-      <section class="ranking-panel" aria-labelledby="ranking-title">
-        <div class="ranking-heading"><h2 id="ranking-title">Top 20</h2>${button('Atualizar', 'ranking', 'text-button')}</div>
-        ${entries?.length ? `<div class="ranking-table"><table>
-          <thead><tr><th scope="col">Posição</th><th scope="col">Apelido</th><th scope="col">Dias</th><th scope="col">Acertos</th></tr></thead>
-          <tbody>${entries.map((entry, index) => `<tr><td>${index + 1}</td><th scope="row">${escape(entry.nickname)}</th>
+      <section class="ranking-panel ranking-editor" aria-labelledby="ranked-play-title">
+        <header class="ranking-heading">
+          <h2 id="ranked-play-title">${hasSession ? 'Editar personagem' : 'Criar personagem'}</h2>
+          ${button('Sortear visual', 'shuffle-avatar', 'avatar-shuffle')}
+        </header>
+        <div class="ranking-editor-content">
+          <div class="ranking-identity">
+            <div class="avatar-stage">
+              <div id="ranked-preview" role="img" aria-label="Retrato do personagem">${rankingPortrait(avatar)}</div>
+            </div>
+            <form id="ranking-form">
+              <label for="ranked-nickname">Nome público</label>
+              <input id="ranked-nickname" name="nickname" minlength="2" maxlength="24" required
+                autocomplete="nickname" placeholder="Seu nome" value="${escape(nickname)}"${busy ? ' readonly' : ''}>
+              <dl id="ranked-parts" class="avatar-parts">${rankingAvatarDescription(avatar)}</dl>
+              <button id="ranked-submit" class="primary" type="submit"${ready ? '' : ' disabled'}>
+                ${hasSession ? 'Salvar personagem' : 'Criar personagem e jogar'}
+              </button>
+            </form>
+          </div>
+          <div class="avatar-picker">
+            <div class="avatar-categories" role="group" aria-label="Categoria de personalização">
+              ${Object.entries(avatarLabels).map(([key, name]) =>
+                `<button type="button" data-avatar-category="${key}" aria-controls="ranked-options" aria-pressed="${key === category}">${name}</button>`).join('')}
+            </div>
+            <div class="avatar-search-row">
+              <input id="ranked-search" type="search" placeholder="Buscar ${label}" aria-label="Buscar ${label}"
+                aria-controls="ranked-options" value="${escape(query)}">
+              <span id="ranked-options-count" role="status">${rankingAvatarCount(category, query)}</span>
+            </div>
+            <div class="avatar-scroll">
+              <div class="avatar-options" id="ranked-options" role="group" aria-label="Opções de ${label}">
+                ${rankingAvatarOptions(avatar, category, query)}
+              </div>
+            </div>
+          </div>
+          ${hasSession ? `<div class="actions ranking-play">
+            ${button('Retomar partida ranqueada', 'resume-ranked')}
+            <button type="submit" form="ranking-form" value="new" class="text-button"${ready ? '' : ' disabled'}>Nova partida ranqueada</button>
+          </div>` : ''}
+          <p class="ranking-notice avatar-notice" role="status">${escape(message || (busy ? 'Conectando ao ranking…' : ''))}</p>
+        </div>
+      </section>
+      <section class="ranking-panel ranking-board" aria-labelledby="ranking-title">
+        <div class="ranking-heading"><h2 id="ranking-title">Ranking global</h2>${button('Atualizar', 'refresh-ranking', 'text-button')}</div>
+        ${entries?.length ? `<table aria-labelledby="ranking-title">
+          <thead><tr><th scope="col"><abbr title="Posição">Pos.</abbr></th><th scope="col">Personagem</th><th scope="col">Dias</th><th scope="col">Acertos</th></tr></thead>
+          <tbody>${entries.map((entry, index) => `<tr${entry.current ? ' class="ranked-current"' : ''}>
+            <td><span class="rank-position">${index + 1}</span></td>
+            <th scope="row"><div class="ranked-person">${rankingPortrait(entry.avatar, true)}
+              <span>${escape(entry.nickname)}${entry.current ? '<small>Você</small>' : ''}</span>
+            </div></th>
             <td>${entry.days}</td><td>${entry.correct}</td></tr>`).join('')}</tbody>
-        </table></div>` : entries ? '<p>Ainda não há recordes publicados.</p>' : ''}
+        </table>` : entries ? '<p class="ranking-empty">Ainda não há recordes publicados.</p>' : ''}
+        <p class="ranking-footnote">Top 20 · Melhor resultado por nome. Mais dias, depois mais acertos.</p>
       </section>
-      <section class="ranking-panel" aria-labelledby="ranked-play-title">
-        <h2 id="ranked-play-title">Partida ranqueada</h2>
-        <p>Seu melhor resultado por apelido entra no ranking. A partida pode ser retomada neste navegador.</p>
-        ${hasSession ? button('Retomar partida ranqueada', 'resume-ranked') : ''}
-        <form id="ranking-form">
-          <label for="ranked-nickname">Apelido público</label>
-          <input id="ranked-nickname" name="nickname" minlength="2" maxlength="24" required
-            autocomplete="nickname" placeholder="Seu apelido" value="${escape(nickname)}">
-          <button class="primary"${online ? '' : ' disabled'}>Nova partida ranqueada</button>
-        </form>
-      </section>
-    </div>`);
+    </div></div>`);
+}
+
+function avatarLayer(id: string, part: 'head' | 'body', lazy: boolean) {
+  const data = rankingPortraits[id];
+  const [x, y] = part === 'head' ? data.chin : data.collar;
+  const [sx, sy] = part === 'head' ? [data.headScale, data.headScale] : data.bodyScale;
+  const targetY = part === 'head' ? 100 : 109;
+  const shape = data[part].map(([px, py]) => `${px / 1.76}% ${py / 1.76}%`).join(',');
+  const xOffset = (88 - x * sx) / 1.76;
+  const yOffset = (targetY - y * sy) / 1.76;
+  return `<img class="avatar-layer" alt="" src="${art(id)}"${lazy ? ' loading="lazy"' : ''}
+    style="clip-path:polygon(${shape});transform:translate(${xOffset}%,${yOffset}%) scale(${sx},${sy})">`;
+}
+
+export function rankingPortrait(value: RankingProfile['avatar'], small = false) {
+  const avatar = parseRankingAvatar(value);
+  if (!avatar) {
+    return `<span class="avatar-portrait${small ? ' avatar-small' : ''}" aria-hidden="true">
+      <img class="avatar-legacy" src="${art('robo')}" alt="" loading="lazy"></span>`;
+  }
+  const head = rankingPortraits[avatar.head];
+  return `<span class="avatar-portrait${small ? ' avatar-small' : ''}" aria-hidden="true">
+    <span class="avatar-neck" style="--avatar-skin:${head.skin};--avatar-neck-width:${head.width * 2 * head.headScale / 1.76}%"></span>
+    ${avatarLayer(avatar.body, 'body', small)}${avatarLayer(avatar.head, 'head', small)}
+    ${avatar.accessory ? `<img class="avatar-prop" src="${art('acessorio-' + avatar.accessory)}" alt=""${small ? ' loading="lazy"' : ''}>` : ''}
+  </span>`;
+}
+
+export function rankingAvatarDescription(avatar: RankingAvatar) {
+  return (Object.keys(avatarLabels) as (keyof RankingAvatar)[]).map(part => {
+    const option = avatarOptions[part].find(({ id }) => id === avatar[part])!;
+    return `<div><dt>${avatarLabels[part]}</dt><dd>${escape(option.name)}</dd></div>`;
+  }).join('');
+}
+
+function matchingParts(category: keyof RankingAvatar, query: string) {
+  const plain = (value: string) => value.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+  const search = plain(query.trim());
+  return avatarOptions[category].filter(({ name, id }) => plain(`${name} ${id}`).includes(search));
+}
+
+export function rankingAvatarCount(category: keyof RankingAvatar, query: string) {
+  const count = matchingParts(category, query).length;
+  return `${count} ${count === 1 ? 'opção' : 'opções'}`;
+}
+
+export function rankingAvatarOptions(avatar: RankingAvatar, category: keyof RankingAvatar, query: string) {
+  const options = matchingParts(category, query);
+  if (!options.length) return '<p class="avatar-empty">Nenhuma peça encontrada.</p>';
+  return options.map(({ id, name }) => `<button type="button" class="avatar-option" data-avatar-piece="${id}"
+    aria-pressed="${avatar[category] === id}" aria-label="${escape(name)}" title="${escape(name)}">
+    ${!id ? '<span aria-hidden="true">∅</span>' :
+      category === 'accessory' ? `<img class="avatar-option-prop" src="${art('acessorio-' + id)}" alt="" loading="lazy">` :
+        `<span class="avatar-thumbnail avatar-thumbnail-${category}">${avatarLayer(id, category, true)}</span>`}
+  </button>`).join('');
 }
 
 export const manual = () => `<dialog id="ajuda" aria-labelledby="manual-title">

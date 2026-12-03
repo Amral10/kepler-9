@@ -43,9 +43,9 @@ O navegador guarda a campanha, as anotações e um turno ativo. Iniciar outro tu
 
 ## Ranking global do Modo Infinito
 
-No menu **Ranking global**, o jogador consulta o Top 20 ou inicia uma partida ranqueada com um apelido público. O ranking mantém o melhor resultado de cada apelido, ignorando maiúsculas e minúsculas. Apelidos são públicos e podem ser compartilhados. A ordem é por dias classificados, total de acertos e, em caso de empate, quem chegou ao resultado primeiro.
+No menu **Ranking global**, o jogador consulta o Top 20 e monta um personagem com nome público, cabeça, roupa e acessório. O retrato aparece junto da posição, dos dias classificados e dos acertos. Na mesma sessão, o jogador pode editar o nome e a aparência e conservar o placar. O ranking mantém o melhor resultado de cada nome, ignorando maiúsculas e minúsculas. A ordem é por dias classificados, total de acertos e, em caso de empate, quem chegou ao resultado primeiro.
 
-Para classificar um dia, é preciso manter a licença e acertar ao menos um veredito durante os três minutos. Os acertos entram no ranking quando o relatório do dia é registrado. A partida pode ser retomada no mesmo navegador pelo menu do ranking, inclusive para sincronizar um turno vencido enquanto estava desconectado. A campanha e o Modo Infinito local usam o salvamento habitual. O arquivo offline `dist/jogar.html` funciona com os modos locais.
+Para classificar um dia, é preciso manter a licença e acertar ao menos um veredito durante os três minutos. O navegador guarda as decisões e avança a fila localmente. O resultado acumulado entra no ranking ao encerrar a partida, inclusive quando a licença é suspensa ou a partida chega a um dia sem acertos. Se o envio falhar, o progresso fica pendente no mesmo navegador e pode ser reenviado pelo relatório. A campanha e o Modo Infinito local usam o salvamento habitual. O arquivo offline `dist/jogar.html` funciona com os modos locais.
 
 ### Publicação na Vercel
 
@@ -57,4 +57,4 @@ Para classificar um dia, é preciso manter a licença e acertar ao menos um vere
 
 No banco Neon de teste, execute `server/ranking.sql`. Na raiz do projeto, use `.env.example` como modelo para criar o arquivo `.env` e preencha `DATABASE_URL` com a URL do banco. O Git ignora o `.env` e a API lê a variável no servidor. Execute `npm run dev` e abra `http://127.0.0.1:5175`. O Vite serve o jogo e a rota `/api/ranking` no mesmo endereço. Reinicie o servidor ao alterar o `.env`. `npm test` confere as regras do jogo com dados locais.
 
-A função gera a sessão, controla o prazo e aplica as regras do jogo a cada veredito. O servidor grava o resultado junto com a revisão da sessão para evitar pontuação duplicada. O navegador recebe os dados para montar a mesma fila de viajantes, pelo que ainda é possível automatizar decisões. Altere `rankingSeason` em `server/ranking-game.ts` ao publicar uma mudança de regras que torne os resultados incomparáveis.
+A função cria a sessão e registra o início da partida. No envio final, o servidor recria as filas, confere a ordem e os horários informados pelo navegador e recalcula a pontuação aplicando as regras do jogo. A revisão da sessão impede que uma repetição do envio some pontos duas vezes. Altere `rankingSeason` em `server/ranking-game.ts` ao publicar uma mudança de regras que torne os resultados incomparáveis.
