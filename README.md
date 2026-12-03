@@ -2,9 +2,11 @@
 
 Você é o fiscal de uma estação espacial. Examine os documentos apresentados, converse com os viajantes e decida quem pode embarcar.
 
+A Edição Balcão é um projeto independente de Alfândega Kepler-9. Ela roda no navegador com os arquivos deste repositório, sem SQL ou servidor de aplicação. Para trabalhar no jogo no Codex, abra a pasta `kepler-9-balcao` como a raiz do projeto.
+
 ## Jogar
 
-No pacote extraído, abra `jogar/jogar.html` no navegador. O arquivo já inclui o jogo, o estilo e as artes e pode ser movido sozinho.
+Se você baixou o pacote do jogo, extraia-o e abra `jogar/jogar.html` no navegador. O arquivo já inclui o jogo, o estilo e as artes e pode ser movido sozinho.
 
 Para desenvolver, use Node.js 20.19 ou posterior.
 
