@@ -557,7 +557,7 @@ export function makeQueue(mode: 'campaign' | 'infinite', index: number, seed: nu
         origin, destination: story.destination };
       const candidate = makeVariedCase(character, variant, rules, id, Boolean(story.transit), baseAccessory, random, story);
       return applyDayEvent(candidate, rules, eventRandom, rosterVersion, control);
-gi    }
+    }
     const accessories = accessoryOptions[baseAccessory];
     const accessory = expandedRoster ? accessories[Math.floor(random() * accessories.length)] : baseAccessory;
     const { origin, destination } = infiniteRoutes[Math.floor(random() * infiniteRoutes.length)];

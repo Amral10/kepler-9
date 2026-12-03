@@ -2,7 +2,9 @@ import { currentRosterVersion, documentNames, formatDate, infiniteGeneration, mi
 import { dayEvents, type DayEvent } from './day-events.ts';
 import { approvedShift, availablePapers, rulesForShift, type Career, type Decision, type Mode, type Shift, type Verdict } from './game.ts';
 
-export type Screen = 'home' | 'levels' | 'briefing' | 'desk' | 'report';
+import type { RankingEntry } from './ranking-types.ts';
+
+export type Screen = 'home' | 'levels' | 'briefing' | 'desk' | 'report' | 'ranking';
 export type Reference = 'rules' | 'notes';
 
 export interface Evidence {
@@ -40,12 +42,13 @@ const back = (action: string) => button('← Voltar', action, 'secondary back');
 export const timeLabel = (seconds: number) =>
   `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 
-export function home(shift: Shift | null) {
+export function home(shift: Shift | null, showRanking: boolean) {
   return main('home', `<section class="title-menu">
     <div class="brand"><h1><span>Alfândega</span><strong>Kepler-9</strong></h1><p class="edition">Edição Balcão</p></div>
     ${button(shift ? (shift.end ? 'Ver relatório' : 'Retomar turno') : 'Jogar', shift ? 'resume' : 'levels', 'primary play')}
     <nav class="actions" aria-label="Menu principal">
       ${button('Modo Infinito', 'infinite')}
+      ${showRanking ? button('Ranking global', 'ranking', 'text-button') : ''}
       ${button('Campanha', 'levels', 'text-button')}
       ${button('Manual', 'help', 'text-button')}
     </nav>
@@ -80,16 +83,17 @@ function bulletin(event: DayEvent, date: string, selected?: Evidence | null) {
   </aside>`;
 }
 
-export function briefing(mode: Mode, index: number, career: Career, seed = 0) {
+export function briefing(mode: Mode, index: number, career: Career, seed = 0, ranked = false) {
   const mission = mode === 'campaign' ? missions[index] : {
     title: `Dia ${index + 1} · Modo Infinito`, seconds: infiniteGeneration.seconds,
     briefing: `Atenda quantos viajantes conseguir em ${infiniteGeneration.seconds / 60} minutos. Seu caixa e a confiança da diretoria passam de um dia para o outro.`,
   };
   const rules = shiftRules(mode, index, seed, currentRosterVersion);
-  return main('briefing scene-page', `${back(mode === 'campaign' ? 'levels' : 'home')}
+  return main('briefing scene-page', `${back(ranked ? 'ranking' : mode === 'campaign' ? 'levels' : 'home')}
     <section class="radio"><div class="radio-portrait">${robot()}</div><div class="radio-copy">
       <p class="eyebrow">Diretoria orbital · ${formatDate(rules.date)}</p>
       <h1>${mission.title}</h1><p class="lead">${mission.briefing}</p>
+      ${ranked ? '<p class="small">Partida ranqueada · Acerte ao menos uma decisão e mantenha a licença até o tempo acabar para classificar o dia.</p>' : ''}
       ${rules.event ? bulletin(rules.event, rules.date) : ''}
       <p class="brief-clock">◷ ${timeLabel(mission.seconds)}</p>
       <p class="small muted">Caixa inicial: ${career.credits} cr · Confiança: ${career.trust}/5</p>
@@ -265,7 +269,7 @@ export function desk(vm: DeskView) {
   <div class="workspace inspection-workspace">${traveler(vm)}<div class="bench">${counter(vm)}${stampStation(vm)}</div></div>`);
 }
 
-export function report(shift: Shift, total: number) {
+export function report(shift: Shift, total: number, ranked?: RankingEntry & { canContinue: boolean }) {
   const correct = shift.decisions.filter(item => item.correct).length;
   const attended = shift.decisions.length;
   const missed = shift.continuous ? 0 : total - attended;
@@ -282,6 +286,7 @@ export function report(shift: Shift, total: number) {
       <p>${shift.end === 'time' ? 'O tempo acabou. ' : ''}${charges}</p>
       ${shift.mode === 'campaign' && !passed && shift.end !== 'suspended' ? `<p>São necessárias ${Math.ceil(total * 2 / 3)} decisões corretas para avançar.</p>` : ''}
       ${shift.mode === 'campaign' && passed && shift.index === missions.length - 1 ? '<p>A diretoria confirmou sua licença. Campanha concluída.</p>' : ''}
+      ${ranked ? `<p class="ranked-result">Dias classificados <strong>${ranked.days}</strong> · Acertos <strong>${ranked.correct}</strong></p>` : ''}
       <details class="audit"><summary>Ocorrências e decisões</summary>
         ${shift.decisions.length ? `<ol>${shift.decisions.map(item => `<li class="${item.correct ? 'correct' : 'incorrect'}">
           <strong>${escape(item.name)} · ${item.verdict === 'allow' ? 'Aprovado' : 'Recusado'}</strong>
@@ -289,7 +294,9 @@ export function report(shift: Shift, total: number) {
           <p class="small">${escape(item.detail)}</p></li>`).join('')}</ol>` : '<p>Nenhum viajante foi atendido.</p>'}
       </details>
       <div class="actions">
-        ${shift.mode === 'infinite'
+        ${ranked
+          ? `${ranked.canContinue ? button('Preparar próximo dia', 'next', 'primary') : ''}${button('Ranking global', 'ranking')}`
+          : shift.mode === 'infinite'
           ? button(shift.end === 'suspended' ? 'Recomeçar no dia 1' : 'Preparar próximo dia', 'next', 'primary')
           : !passed ? button('Repetir turno', 'next', 'primary')
           : shift.index < missions.length - 1 ? button('Preparar próximo turno', 'next', 'primary')
@@ -297,6 +304,33 @@ export function report(shift: Shift, total: number) {
         ${button('Menu', 'home')}
       </div>
     </article>`);
+}
+
+export function rankingView(entries: RankingEntry[] | null, hasSession: boolean, online: boolean, nickname: string) {
+  return main('scene-page ranking-scene', `${back('home')}
+    <h1>Ranking global</h1>
+    <p class="lead">Modo Infinito · Dias classificados e, em caso de empate, decisões corretas.</p>
+    <div class="ranking-grid">
+      <section class="ranking-panel" aria-labelledby="ranking-title">
+        <div class="ranking-heading"><h2 id="ranking-title">Top 20</h2>${button('Atualizar', 'ranking', 'text-button')}</div>
+        ${entries?.length ? `<div class="ranking-table"><table>
+          <thead><tr><th scope="col">Posição</th><th scope="col">Apelido</th><th scope="col">Dias</th><th scope="col">Acertos</th></tr></thead>
+          <tbody>${entries.map((entry, index) => `<tr><td>${index + 1}</td><th scope="row">${escape(entry.nickname)}</th>
+            <td>${entry.days}</td><td>${entry.correct}</td></tr>`).join('')}</tbody>
+        </table></div>` : entries ? '<p>Ainda não há recordes publicados.</p>' : ''}
+      </section>
+      <section class="ranking-panel" aria-labelledby="ranked-play-title">
+        <h2 id="ranked-play-title">Partida ranqueada</h2>
+        <p>Seu melhor resultado por apelido entra no ranking. A partida pode ser retomada neste navegador.</p>
+        ${hasSession ? button('Retomar partida ranqueada', 'resume-ranked') : ''}
+        <form id="ranking-form">
+          <label for="ranked-nickname">Apelido público</label>
+          <input id="ranked-nickname" name="nickname" minlength="2" maxlength="24" required
+            autocomplete="nickname" placeholder="Seu apelido" value="${escape(nickname)}">
+          <button class="primary"${online ? '' : ' disabled'}>Nova partida ranqueada</button>
+        </form>
+      </section>
+    </div>`);
 }
 
 export const manual = () => `<dialog id="ajuda" aria-labelledby="manual-title">
