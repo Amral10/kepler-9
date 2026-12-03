@@ -8,8 +8,8 @@ import { briefing, desk, escape, home, levels, manual, rankingAvatarCount, ranki
 import { avatarLabels, avatarOptions, defaultRankingAvatar, parseRankingAvatar, randomRankingAvatar, type RankingAvatar } from './ranking-avatar.ts';
 import { readRankedDraft, rankedDraftKey, rankedTokenKey, rankingAvailable, rankingRequest, RankingRequestError,
   type Leaderboard, type RankedDraft, type RankedSessionResponse } from './ranking.ts';
-import { canAdvanceRankedDay, nextRankedDay, rankedDuration, replayRankedDays, scoreRankedDay } from './ranked-batch.ts';
-import type { RankedRun, RankedSession, RankingEntry, RankingMove } from './ranking-types.ts';
+import { canAdvanceRankedDay, nextRankedDay, rankedShiftDuration, replayRankedDays, scoreRankedDay } from './ranked-batch.ts';
+import type { RankedRun, RankedSession, RankingEntry, RankingMode, RankingMove } from './ranking-types.ts';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const confirmation = document.querySelector<HTMLDialogElement>('#game-confirmation')!;
@@ -70,9 +70,11 @@ let draggedPaper: DocumentKind | null = null;
 let stampDrag: { pointer: number; verdict: Verdict; x: number; y: number; preview: HTMLElement | null } | null = null;
 let storageAvailable = !!storage;
 let rankedSession: RankedSession | null = null;
+let rankingMode: RankingMode = 'infinite';
 let rankedToken = '';
+const rankingProgress = new Map<RankingMode, { token: string; draft: RankedDraft | null }>();
 try {
-  if (rankingAvailable) rankedToken = storage?.getItem(rankedTokenKey) ?? '';
+  if (rankingAvailable) rankedToken = storage?.getItem(rankedTokenKey(rankingMode)) ?? '';
 } catch {
   storageAvailable = false;
 }
@@ -132,14 +134,32 @@ async function rankingTask(task: () => Promise<void>) {
   }
 }
 
-function openRanking() {
+function openRanking(mode = rankingMode) {
   stopRankedView();
+  if (mode !== rankingMode) {
+    rankingProgress.set(rankingMode, { token: rankedToken, draft: rankedDraft });
+    rankingMode = mode;
+    const saved = rankingProgress.get(mode);
+    rankedToken = saved?.token ?? '';
+    try {
+      if (!saved) rankedToken = storage?.getItem(rankedTokenKey(mode)) ?? '';
+    } catch {
+      storageAvailable = false;
+    }
+    rankedDraft = saved?.draft ?? null;
+    rankedLocalRun = null;
+    rankedSession = null;
+    rankingEntries = null;
+    rankingOnline = false;
+    rankingProfileDirty = false;
+    rankingMessage = '';
+  }
   navigate('ranking');
   refreshRanking();
 }
 
 async function loadLeaderboard() {
-  const { entries } = await rankingRequest<Leaderboard>(undefined, rankedToken);
+  const { entries } = await rankingRequest<Leaderboard>(rankingMode, undefined, rankedToken);
   rankingEntries = entries;
   rankingOnline = true;
 }
@@ -149,13 +169,13 @@ function refreshRanking() {
     let sessionError: unknown;
     if (rankedToken) {
       try {
-        rememberRankedSession(await rankingRequest<RankedSessionResponse>({ action: 'sync' }, rankedToken));
+        rememberRankedSession(await rankingRequest<RankedSessionResponse>(rankingMode, { action: 'sync' }, rankedToken));
       } catch (error) {
         if (error instanceof RankingRequestError && (error.status === 401 || error.status === 404)) {
           rankedSession = null;
           rankedToken = '';
           try {
-            storage?.removeItem(rankedTokenKey);
+            storage?.removeItem(rankedTokenKey(rankingMode));
           } catch {
             storageAvailable = false;
           }
@@ -175,7 +195,7 @@ function rememberRankedSession(session: RankedSessionResponse) {
     rankedToken = session.token;
     rankingProfileDirty = false;
     try {
-      storage?.setItem(rankedTokenKey, rankedToken);
+      storage?.setItem(rankedTokenKey(rankingMode), rankedToken);
     } catch {
       storageAvailable = false;
     }
@@ -192,7 +212,7 @@ function updateRankedSession(session: RankedSessionResponse) {
   rememberRankedSession(session);
   rankedClockOffset = session.serverNow - performance.now();
   if (session.run.buffered && session.run.shift && !session.run.shift.end) {
-    restoreRankedDraft(session.run, session.run.shift.deadline);
+    restoreRankedDraft(session.run, session.run.shift);
   } else if (session.run.buffered && session.run.shift?.end) {
     clearRankedDraft();
   }
@@ -219,7 +239,7 @@ function sendRankedMove(move: RankingMove) {
   const { revision } = rankedSession!;
   void rankingTask(async () => {
     const command = move.action === 'sync' ? move : { ...move, revision };
-    updateRankedSession(await rankingRequest<RankedSessionResponse>(command, rankedToken));
+    updateRankedSession(await rankingRequest<RankedSessionResponse>(rankingMode, command, rankedToken));
   });
 }
 
@@ -229,7 +249,7 @@ function clearRankedDraft() {
   rankedLocalRun = null;
   rankedDraft = null;
   try {
-    storage?.removeItem(rankedDraftKey);
+    storage?.removeItem(rankedDraftKey(rankingMode));
   } catch {
     storageAvailable = false;
   }
@@ -237,19 +257,20 @@ function clearRankedDraft() {
 
 function persistRankedDraft() {
   try {
-    storage?.setItem(rankedDraftKey, JSON.stringify(rankedDraft));
+    storage?.setItem(rankedDraftKey(rankingMode), JSON.stringify(rankedDraft));
   } catch {
     storageAvailable = false;
   }
 }
 
-function restoreRankedDraft(run: RankedRun, deadline: number) {
+function restoreRankedDraft(run: RankedRun, shift: Shift) {
+  const { deadline } = shift;
   const previous = rankedDraft?.token === rankedToken && rankedDraft.deadline === deadline
-    ? rankedDraft : readRankedDraft(storage, rankedToken, deadline);
+    ? rankedDraft : readRankedDraft(storage, rankingMode, rankedToken, deadline);
   const replayed = previous && replayRankedDays(run, previous.days, rankedNow());
   if (previous && !replayed) throw new Error('O progresso local ficou pendente. Sincronize e tente retomar a partida.');
   rankedDraft = previous ?? {
-    token: rankedToken, deadline, days: [{ startedAt: deadline - rankedDuration, decisions: [], endedBy: null }],
+    token: rankedToken, deadline, days: [{ startedAt: deadline - rankedShiftDuration(shift), decisions: [], endedBy: null }],
     finalized: false,
   };
   rankedLocalRun = replayed || { ...run, shift: structuredClone(run.shift) };
@@ -330,12 +351,14 @@ function paint(focus?: string) {
   let content = '';
   if (screen === 'home') content = home(shift, rankingAvailable);
   if (screen === 'ranking') content = rankingView({
+    mode: rankingMode, canResumeTrial: !!rankedSession && !rankedSession.run.shift?.end,
     entries: rankingEntries, hasSession: !!rankedToken, online: rankingOnline, profileLoaded: !!rankedSession,
     nickname: rankingNickname, avatar: rankingAvatar, category: rankingCategory, query: rankingSearch,
     busy: rankingBusy, message: rankingMessage,
   });
   if (screen === 'levels') content = levels(career, shift);
-  if (screen === 'briefing' && pending) content = briefing(pending.mode, pending.index, pending.career, pending.seed, isRanked());
+  if (screen === 'briefing' && pending) content = briefing(pending.mode, pending.index, pending.career, pending.seed,
+    isRanked() ? rankingMode : undefined);
   if (screen === 'desk' && shift && candidate) content = desk({
     shift, candidate, total: queue.length, reference, noteCases: queue.slice(0, shift.decisions.length + 1), noteCaseId, selected, comparison, armed, stamped, reason, last,
   });
@@ -462,6 +485,12 @@ function perform(action: string) {
     case 'ranking':
       openRanking();
       break;
+    case 'ranking-infinite':
+      openRanking('infinite');
+      break;
+    case 'ranking-speed':
+      openRanking('speed');
+      break;
     case 'refresh-ranking':
       refreshRanking();
       break;
@@ -471,9 +500,9 @@ function perform(action: string) {
     case 'resume-ranked':
       if (rankedToken) {
         void rankingTask(async () => {
-          const session = await rankingRequest<RankedSessionResponse>({ action: 'sync' }, rankedToken);
+          const session = await rankingRequest<RankedSessionResponse>(rankingMode, { action: 'sync' }, rankedToken);
           updateRankedSession(session.run.shift && !session.run.shift.end && !session.run.buffered
-            ? await rankingRequest<RankedSessionResponse>({ action: 'start-batch', revision: session.revision }, rankedToken)
+            ? await rankingRequest<RankedSessionResponse>(rankingMode, { action: 'start-batch', revision: session.revision }, rankedToken)
             : session);
         });
       }
@@ -579,7 +608,9 @@ function perform(action: string) {
     case 'close-shift':
       if (!shift || shift.end) return;
       if (isRanked()) {
-        askConfirmation('Encerrar partida ranqueada?', 'Os acertos serão enviados ao ranking. Para classificar o dia atual, é preciso completar o tempo.', 'Encerrar partida', () => {
+        const message = shift.speedTrial ? 'O desafio só pontua após os três minutos. Encerrar agora descarta a pontuação desta tentativa.'
+          : 'Os acertos serão enviados ao ranking. Para classificar o dia atual, é preciso completar o tempo.';
+        askConfirmation('Encerrar partida ranqueada?', message, 'Encerrar partida', () => {
           if (!rankedDraft) return;
           const end = rankedNow() >= shift.deadline ? 'time' : 'closed';
           finishShift(shift, end, queue.length);
@@ -688,8 +719,8 @@ app.addEventListener('submit', event => {
   const newRun = !rankedToken || (event.submitter as HTMLButtonElement | null)?.value === 'new';
   if (newRun) {
     const createRun = () => void rankingTask(async () => updateRankedSession(
-      await rankingRequest<RankedSessionResponse>({ action: 'create', ...profile })));
-    if (rankedToken) {
+      await rankingRequest<RankedSessionResponse>(rankingMode, { action: 'create', ...profile })));
+    if (rankedToken && (rankingMode === 'infinite' || (rankedSession?.run.shift && !rankedSession.run.shift.end))) {
       askConfirmation('Começar nova partida?', 'A nova partida substituirá a partida salva neste navegador. O progresso pendente de envio ao ranking será perdido.', 'Começar partida', createRun);
     } else createRun();
     return;
@@ -697,7 +728,7 @@ app.addEventListener('submit', event => {
   if (!rankedSession) return;
   const { revision } = rankedSession;
   void rankingTask(async () => {
-    const session = await rankingRequest<RankedSessionResponse>({ action: 'profile', revision, ...profile }, rankedToken);
+    const session = await rankingRequest<RankedSessionResponse>(rankingMode, { action: 'profile', revision, ...profile }, rankedToken);
     rankingProfileDirty = false;
     rememberRankedSession(session);
     try {

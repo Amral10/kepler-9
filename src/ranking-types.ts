@@ -2,6 +2,8 @@ import type { Reason } from './cases.ts';
 import type { Shift, Verdict } from './game.ts';
 import type { RankingAvatar } from './ranking-avatar.ts';
 
+export type RankingMode = 'infinite' | 'speed';
+
 export interface RankingProfile {
   nickname: string;
   avatar?: RankingAvatar | null;
@@ -10,10 +12,12 @@ export interface RankingProfile {
 export interface RankingEntry extends RankingProfile {
   days: number;
   correct: number;
+  attended?: number;
   current?: boolean;
 }
 
 export interface RankedRun extends RankingEntry {
+  mode?: RankingMode;
   seed: number;
   shift: Shift | null;
   buffered?: true;

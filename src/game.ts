@@ -24,6 +24,7 @@ export interface Shift {
   expandedRoster?: true;
   randomNames?: true;
   continuous?: true;
+  speedTrial?: true;
   speciesVariants?: true;
   rosterVersion?: 3 | 4 | 5 | 6 | 7 | 8 | 9 | typeof currentRosterVersion;
   deadline: number;
@@ -126,7 +127,7 @@ export function assess(shift: Shift, candidate: Case, verdict: Verdict, reason: 
 
 export function finishShift(shift: Shift, end: End, total: number) {
   if (shift.end) return;
-  if (end === 'suspended') {
+  if (shift.speedTrial || end === 'suspended') {
     shift.end = end;
     return;
   }
@@ -144,8 +145,10 @@ export function recordDecision(shift: Shift, queue: readonly Case[], verdict: Ve
   if (verdict === 'deny' && !reason) return;
   const decision = assess(shift, candidate, verdict, reason);
   shift.decisions.push(decision);
-  shift.credits += decision.credits;
-  shift.trust = Math.max(0, shift.trust + decision.trust);
+  if (!shift.speedTrial) {
+    shift.credits += decision.credits;
+    shift.trust = Math.max(0, shift.trust + decision.trust);
+  }
   shift.questioned = false;
   shift.slots = ['passport', null];
   if (shift.credits < 0 || !shift.trust) finishShift(shift, 'suspended', queue.length);

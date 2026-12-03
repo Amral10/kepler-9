@@ -1,10 +1,11 @@
 import { infiniteGeneration } from '../src/cases.js';
 import { createShift, finishShift, initialCareer, nextCareer, queueForShift, recordDecision } from '../src/game.js';
 import { parseRankingAvatar } from '../src/ranking-avatar.js';
-import { canAdvanceRankedDay, parseRankedDays, parseRankedVerdict, replayRankedDays, scoreRankedDay } from '../src/ranked-batch.js';
+import { canAdvanceRankedDay, parseRankedDays, parseRankedVerdict, replayRankedDays, scoreRankedDay, speedDuration } from '../src/ranked-batch.js';
 import type { RankingCommand, RankingMove, RankedRun } from '../src/ranking-types.ts';
 
 export const rankingSeason = 1;
+export const speedRankingSeason = -1;
 
 export function parseRankingCommand(input: unknown): RankingCommand | null {
   if (!input || typeof input !== 'object' || !('action' in input)) return null;
@@ -49,6 +50,12 @@ export function advanceRankedRun(run: RankedRun, move: RankingMove, now: number)
     return finished?.shift?.end ? finished : null;
   }
   if (run.buffered) return move.action === 'sync' || (move.action === 'start-batch' && !shift?.end) ? run : null;
+  if (run.mode === 'speed') {
+    if (move.action === 'sync') return run;
+    if (move.action !== 'start-batch' || shift) return null;
+    const trial = createShift('infinite', 0, run.seed, infiniteGeneration.seconds, initialCareer(), now);
+    return { ...run, buffered: true, shift: { ...trial, speedTrial: true, deadline: now + speedDuration } };
+  }
   if (move.action === 'start-batch') {
     const started = shift && !shift.end ? run : advanceRankedRun(run, { action: 'begin' }, now);
     return started?.shift && !started.shift.end ? { ...started, buffered: true } : null;

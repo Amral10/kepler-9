@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { violations } from '../src/cases.ts';
-import { queueForShift, rulesForShift } from '../src/game.ts';
+import { extendQueue, queueForShift, recordDecision, rulesForShift } from '../src/game.ts';
 import { defaultRankingAvatar } from '../src/ranking-avatar.ts';
-import { nextRankedDay } from '../src/ranked-batch.ts';
+import { nextRankedDay, speedDuration } from '../src/ranked-batch.ts';
 import type { RankedDay, RankedRun, RankingMove } from '../src/ranking-types.ts';
 import { advanceRankedRun, canContinue, parseRankingCommand } from '../server/ranking-game.ts';
 
@@ -128,4 +128,43 @@ test('ranked batches publish the whole run and validate the order and deadline o
   invalidDays[0].decisions[0] = { ...days[0].decisions[0], candidate: 'fake' };
   assert.equal(advanceRankedRun(anchor, { action: 'finish-batch', days: invalidDays }, nextStarted + 1200), null);
   assert.equal(advanceRankedRun(anchor, finish!, nextStarted + 800), null);
+});
+
+test('the speed ranking counts all travelers from one full three-minute attempt', () => {
+  const startedAt = 1000;
+  const anchor = advanceRankedRun({ ...initial(), mode: 'speed' }, { action: 'start-batch' }, startedAt)!;
+  const shift = anchor.shift!;
+  assert.equal(shift.deadline - startedAt, speedDuration);
+  const played = structuredClone(shift);
+  const queue = queueForShift(played);
+  const count = queue.length + 2;
+  const decisions: RankedDay['decisions'] = [];
+  for (let index = 0; index < count; index++) {
+    const { action, ...correct } = correctMove({ ...anchor, shift: played });
+    const input: RankedDay['decisions'][number] = { ...correct, at: startedAt + (index + 1) * 500 };
+    if (index > 0) {
+      input.verdict = correct.verdict === 'allow' ? 'deny' : 'allow';
+      input.reason = input.verdict === 'deny' ? 'identity' : '';
+    }
+    played.questioned = true;
+    assert.equal(recordDecision(played, queue, input.verdict, input.reason, input.at)?.correct, index === 0);
+    extendQueue(played, queue);
+    decisions.push(input);
+  }
+  const day: RankedDay = { startedAt, decisions, endedBy: 'time' };
+  const finish: RankingMove = { action: 'finish-batch', days: [day] };
+  assert.equal(advanceRankedRun(anchor, finish, shift.deadline - 1), null);
+  const result = advanceRankedRun(anchor, finish, shift.deadline)!;
+  assert.equal(result.shift?.end, 'time');
+  assert.equal(result.attended, decisions.length);
+  assert.equal(result.correct, 1);
+  assert.equal(result.days, 0);
+  assert.equal(canContinue(result), false);
+  assert.equal(advanceRankedRun(anchor, { ...finish, days: [day, { ...day, startedAt: shift.deadline }] }, shift.deadline), null);
+
+  const closed = advanceRankedRun(anchor, {
+    action: 'finish-batch', days: [{ ...day, endedBy: 'closed', closedAt: decisions.at(-1)!.at }],
+  }, shift.deadline)!;
+  assert.equal(closed.attended, 0);
+  assert.equal(closed.correct, 0);
 });

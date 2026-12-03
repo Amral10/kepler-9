@@ -3,13 +3,20 @@ import { createShift, extendQueue, finishShift, nextCareer, queueForShift, recor
 import type { RankedDay, RankedRun, RankedVerdict } from './ranking-types.ts';
 
 export const rankedDuration = infiniteGeneration.seconds * 1000;
+export const speedDuration = 180_000;
 export const lastRankedDay = 9999;
 
 export const canAdvanceRankedDay = (shift: Shift) =>
-  shift.end === 'time' && shift.index < lastRankedDay && shift.decisions.some(decision => decision.correct);
+  !shift.speedTrial && shift.end === 'time' && shift.index < lastRankedDay && shift.decisions.some(decision => decision.correct);
+
+export const rankedShiftDuration = (shift: Shift) => shift.speedTrial ? speedDuration : rankedDuration;
 
 export function scoreRankedDay(run: RankedRun, shift: Shift): RankedRun {
   const correct = shift.decisions.filter(decision => decision.correct).length;
+  if (shift.speedTrial) {
+    return { ...run, shift, attended: shift.end === 'time' ? shift.decisions.length : 0,
+      correct: shift.end === 'time' ? correct : 0 };
+  }
   return {
     ...run, shift, correct: run.correct + correct,
     days: run.days + Number(shift.end === 'time' && correct > 0),
@@ -57,7 +64,8 @@ export function parseRankedDays(input: unknown): RankedDay[] | null {
 
 export function replayRankedDays(run: RankedRun, days: RankedDay[], now: number): RankedRun | null {
   const anchor = run.shift;
-  if (!run.buffered || !anchor || anchor.end || !days.length || days[0].startedAt !== anchor.deadline - rankedDuration) {
+  if (!run.buffered || !anchor || anchor.end || !days.length ||
+      days[0].startedAt !== anchor.deadline - rankedShiftDuration(anchor)) {
     return null;
   }
   let shift = structuredClone(anchor);

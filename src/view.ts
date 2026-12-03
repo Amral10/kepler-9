@@ -3,7 +3,8 @@ import { dayEvents, type DayEvent } from './day-events.ts';
 import { approvedShift, availablePapers, rulesForShift, type Career, type Decision, type Mode, type Shift, type Verdict } from './game.ts';
 
 import { avatarLabels, avatarOptions, parseRankingAvatar, rankingPortraits, type RankingAvatar } from './ranking-avatar.ts';
-import type { RankingEntry, RankingProfile } from './ranking-types.ts';
+import { speedDuration } from './ranked-batch.ts';
+import type { RankingEntry, RankingMode, RankingProfile } from './ranking-types.ts';
 
 export type Screen = 'home' | 'levels' | 'briefing' | 'desk' | 'report' | 'ranking';
 export type Reference = 'rules' | 'notes';
@@ -89,8 +90,12 @@ function bulletin(event: DayEvent, date: string, selected?: Evidence | null) {
   </aside>`;
 }
 
-export function briefing(mode: Mode, index: number, career: Career, seed = 0, ranked = false) {
-  const mission = mode === 'campaign' ? missions[index] : {
+export function briefing(mode: Mode, index: number, career: Career, seed = 0, ranked?: RankingMode) {
+  const speed = ranked === 'speed';
+  const mission = speed ? {
+    title: 'Desafio 3 min', seconds: speedDuration / 1000,
+    briefing: 'Atenda o máximo de viajantes antes que o cronômetro zere. Os acertos desempatarão o placar.',
+  } : mode === 'campaign' ? missions[index] : {
     title: `Dia ${index + 1} · Modo Infinito`, seconds: infiniteGeneration.seconds,
     briefing: `Atenda quantos viajantes conseguir em ${infiniteGeneration.seconds / 60} minutos. Seu caixa e a confiança da diretoria passam de um dia para o outro.`,
   };
@@ -99,11 +104,11 @@ export function briefing(mode: Mode, index: number, career: Career, seed = 0, ra
     <section class="radio"><div class="radio-portrait">${robot()}</div><div class="radio-copy">
       <p class="eyebrow">Diretoria orbital · ${formatDate(rules.date)}</p>
       <h1>${mission.title}</h1><p class="lead">${mission.briefing}</p>
-      ${ranked ? '<p class="small">Partida ranqueada · Acerte ao menos uma decisão e mantenha a licença até o tempo acabar para classificar o dia.</p>' : ''}
+      ${ranked === 'infinite' ? '<p class="small">Partida ranqueada · Acerte ao menos uma decisão e mantenha a licença até o tempo acabar para classificar o dia.</p>' : ''}
       ${rules.event ? bulletin(rules.event, rules.date) : ''}
       <p class="brief-clock">◷ ${timeLabel(mission.seconds)}</p>
-      <p class="small muted">Caixa inicial: ${career.credits} cr · Confiança: ${career.trust}/5</p>
-      ${button('Assumir o posto', 'begin', 'primary')}
+      ${speed ? '' : `<p class="small muted">Caixa inicial: ${career.credits} cr · Confiança: ${career.trust}/5</p>`}
+      ${button(speed ? 'Iniciar cronômetro' : 'Assumir o posto', 'begin', 'primary')}
     </div></section>`);
 }
 
@@ -272,10 +277,12 @@ function reasonDialog(reason: Reason | '') {
 
 export function desk(vm: DeskView) {
   const { shift, total } = vm;
-  const title = shift.mode === 'campaign' ? missions[shift.index].title : `Modo Infinito · Dia ${shift.index + 1}`;
+  const title = shift.speedTrial ? 'Desafio 3 min'
+    : shift.mode === 'campaign' ? missions[shift.index].title : `Modo Infinito · Dia ${shift.index + 1}`;
   return main('desk', `<header class="desk-heading"><h1>${title}</h1>
     <p class="shift-progress">${shift.continuous ? `Atendimento ${shift.decisions.length + 1}` : `${shift.decisions.length + 1} / ${total} viajantes`}</p>
-    <div class="shift-ledger"><span>Caixa <b>${shift.credits} cr</b></span><span>Confiança <b>${shift.trust}/5</b></span></div>
+    <div class="shift-ledger">${shift.speedTrial ? `<span>Atendidos <b>${shift.decisions.length}</b></span>`
+      : `<span>Caixa <b>${shift.credits} cr</b></span><span>Confiança <b>${shift.trust}/5</b></span>`}</div>
     <div class="desk-controls"><time id="clock" role="timer" aria-label="Tempo restante"></time>
       <details class="shift-menu" id="shift-menu"><summary>Turno</summary><div class="shift-options">
         ${button('Manual', 'help', 'text-button')}${button('Voltar ao menu', 'home', 'text-button')}
@@ -294,24 +301,26 @@ export function report(shift: Shift, total: number, ranked?: RankingEntry & { ca
   const passed = approvedShift(shift, total);
   const charges = shift.end === 'suspended'
     ? 'O turno foi interrompido pela diretoria.' : `Taxa do posto: 4 cr${missed ? ` · fila pendente: ${missed * 2} cr` : ''}.`;
-  const status = shift.end === 'suspended' ? 'Licença suspensa'
+  const status = shift.speedTrial ? (shift.end === 'time' ? 'Desafio concluído' : 'Desafio encerrado')
+    : shift.end === 'suspended' ? 'Licença suspensa'
     : shift.mode === 'infinite' ? 'Expediente encerrado' : passed ? 'Turno aprovado' : 'Turno para repetir';
   return main('report-scene scene-page', `<div class="report-portrait" aria-hidden="true">${robot()}</div>
     <article class="report"><p class="eyebrow">Auditoria · ${formatDate(rulesForShift(shift).date)}</p><h1>${status}</h1>
       <p class="score">${correct}/${shift.continuous ? attended : total}<span>decisões corretas</span></p>
-      <ul class="summary-stats"><li>Caixa <b>${shift.credits} cr</b></li><li>Confiança <b>${shift.trust}/5</b></li>
+      <ul class="summary-stats">${shift.speedTrial ? '' : `<li>Caixa <b>${shift.credits} cr</b></li><li>Confiança <b>${shift.trust}/5</b></li>`}
         ${shift.continuous ? `<li>Atendidos <b>${attended}</b></li>` : `<li>Na fila <b>${missed}</b></li>`}</ul>
-      <p>${shift.end === 'time' ? 'O tempo acabou. ' : ''}${charges}</p>
+      <p>${shift.speedTrial ? (shift.end === 'time' ? 'O tempo acabou.' : 'A tentativa foi encerrada antes do tempo e não pontua.')
+        : `${shift.end === 'time' ? 'O tempo acabou. ' : ''}${charges}`}</p>
       ${shift.mode === 'campaign' && !passed && shift.end !== 'suspended' ? `<p>São necessárias ${Math.ceil(total * 2 / 3)} decisões corretas para avançar.</p>` : ''}
       ${shift.mode === 'campaign' && passed && shift.index === missions.length - 1 ? '<p>A diretoria confirmou sua licença. Campanha concluída.</p>' : ''}
-      ${ranked ? `<p class="ranked-result">Dias classificados <strong>${ranked.days}</strong> · Acertos <strong>${ranked.correct}</strong></p>` : ''}
-      ${ranked?.local ? `<p class="small">${ranked.pending
+      ${ranked && !shift.speedTrial ? `<p class="ranked-result">Dias classificados <strong>${ranked.days}</strong> · Acertos <strong>${ranked.correct}</strong></p>` : ''}
+      ${ranked?.local && (!shift.speedTrial || shift.end === 'time') ? `<p class="small">${ranked.pending
         ? 'Resultado pendente de envio ao ranking.'
         : 'O resultado será enviado ao ranking ao encerrar a partida.'}</p>` : ''}
       <details class="audit"><summary>Ocorrências e decisões</summary>
         ${shift.decisions.length ? `<ol>${shift.decisions.map(item => `<li class="${item.correct ? 'correct' : 'incorrect'}">
           <strong>${escape(item.name)} · ${item.verdict === 'allow' ? 'Aprovado' : 'Recusado'}</strong>
-          <span>${item.headline} · ${item.credits > 0 ? '+' : ''}${item.credits} cr${item.trust ? ` · ${item.trust} confiança` : ''}</span>
+          <span>${item.headline}${shift.speedTrial ? '' : ` · ${item.credits > 0 ? '+' : ''}${item.credits} cr${item.trust ? ` · ${item.trust} confiança` : ''}`}</span>
           <p class="small">${escape(item.detail)}</p></li>`).join('')}</ol>` : '<p>Nenhum viajante foi atendido.</p>'}
       </details>
       <div class="actions">
@@ -330,10 +339,12 @@ export function report(shift: Shift, total: number, ranked?: RankingEntry & { ca
 }
 
 export function rankingView({
-  entries, hasSession, online, profileLoaded, nickname, avatar, category, query, busy, message,
+  mode, entries, hasSession, canResumeTrial, online, profileLoaded, nickname, avatar, category, query, busy, message,
 }: {
+  mode: RankingMode;
   entries: RankingEntry[] | null;
   hasSession: boolean;
+  canResumeTrial: boolean;
   online: boolean;
   profileLoaded: boolean;
   nickname: string;
@@ -345,9 +356,13 @@ export function rankingView({
 }) {
   const label = avatarLabels[category].toLowerCase();
   const ready = online && (!hasSession || profileLoaded) && !busy;
+  const speed = mode === 'speed';
   return main('scene-page ranking-scene', `<div class="ranking-wrap">${back('home')}
     <h1>Perfil de fiscal</h1>
-    <p class="lead">Monte o personagem que aparece no ranking do Modo Infinito.</p>
+    <div class="avatar-categories ranking-modes" role="group" aria-label="Tipo de ranking">
+      <button type="button" data-action="ranking-infinite" aria-pressed="${!speed}">Modo Infinito</button>
+      <button type="button" data-action="ranking-speed" aria-pressed="${speed}">Desafio 3 min</button>
+    </div>
     <div class="ranking-grid">
       <section class="ranking-panel ranking-editor" aria-labelledby="ranked-play-title">
         <header class="ranking-heading">
@@ -386,8 +401,8 @@ export function rankingView({
             </div>
           </div>
           ${hasSession ? `<div class="actions ranking-play">
-            ${button('Retomar partida ranqueada', 'resume-ranked')}
-            <button type="submit" form="ranking-form" value="new" class="text-button"${ready ? '' : ' disabled'}>Nova partida ranqueada</button>
+            ${!speed || canResumeTrial ? button(speed ? 'Retomar desafio' : 'Retomar partida ranqueada', 'resume-ranked') : ''}
+            <button type="submit" form="ranking-form" value="new" class="text-button"${ready ? '' : ' disabled'}>${speed ? 'Nova tentativa' : 'Nova partida ranqueada'}</button>
           </div>` : ''}
           <p class="ranking-notice avatar-notice" role="status">${escape(message || (busy ? 'Conectando ao ranking…' : ''))}</p>
         </div>
@@ -395,15 +410,17 @@ export function rankingView({
       <section class="ranking-panel ranking-board" aria-labelledby="ranking-title">
         <div class="ranking-heading"><h2 id="ranking-title">Ranking global</h2>${button('Atualizar', 'refresh-ranking', 'text-button')}</div>
         ${entries?.length ? `<table aria-labelledby="ranking-title">
-          <thead><tr><th scope="col"><abbr title="Posição">Pos.</abbr></th><th scope="col">Personagem</th><th scope="col">Dias</th><th scope="col">Acertos</th></tr></thead>
+          <thead><tr><th scope="col"><abbr title="Posição">Pos.</abbr></th><th scope="col">Personagem</th><th scope="col">${speed ? 'Atendidos' : 'Dias'}</th><th scope="col">Acertos</th></tr></thead>
           <tbody>${entries.map((entry, index) => `<tr${entry.current ? ' class="ranked-current"' : ''}>
             <td><span class="rank-position">${index + 1}</span></td>
             <th scope="row"><div class="ranked-person">${rankingPortrait(entry.avatar, true)}
               <span>${escape(entry.nickname)}${entry.current ? '<small>Você</small>' : ''}</span>
             </div></th>
-            <td>${entry.days}</td><td>${entry.correct}</td></tr>`).join('')}</tbody>
+            <td>${speed ? entry.attended : entry.days}</td><td>${entry.correct}</td></tr>`).join('')}</tbody>
         </table>` : entries ? '<p class="ranking-empty">Ainda não há recordes publicados.</p>' : ''}
-        <p class="ranking-footnote">Top 20 · Melhor resultado por nome. Mais acertos primeiro.</p>
+        <p class="ranking-footnote">Top 20 · Melhor resultado por nome. ${speed
+          ? 'Mais atendimentos em 3 min. Em caso de empate, mais acertos.'
+          : 'Mais acertos primeiro.'}</p>
       </section>
     </div></div>`);
 }

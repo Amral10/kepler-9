@@ -24,7 +24,7 @@ export default defineConfig({
           init.duplex = 'half';
         }
 
-        const request = new Request('http://localhost/api/ranking', init);
+        const request = new Request(new URL(incoming.url, 'http://localhost'), init);
         void handleRanking(request, DATABASE_URL, true).then(async response => {
           const body = Buffer.from(await response.arrayBuffer());
           outgoing.writeHead(response.status, Object.fromEntries(response.headers));

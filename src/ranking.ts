@@ -1,11 +1,11 @@
 import { parseRankedDays } from './ranked-batch.ts';
-import type { RankedDay, RankingCommand, RankingEntry, RankedSession } from './ranking-types.ts';
+import type { RankedDay, RankingCommand, RankingEntry, RankingMode, RankedSession } from './ranking-types.ts';
 
 const endpoint = '/api/ranking';
 export const rankingAvailable = !document.getElementById('offline-art')
   && (location.protocol === 'https:' || location.protocol === 'http:');
-export const rankedTokenKey = 'kepler-9-balcao-ranked-token';
-export const rankedDraftKey = 'kepler-9-balcao-ranked-draft';
+export const rankedTokenKey = (mode: RankingMode) => 'kepler-9-balcao-ranked-token' + (mode === 'speed' ? '-speed' : '');
+export const rankedDraftKey = (mode: RankingMode) => 'kepler-9-balcao-ranked-draft' + (mode === 'speed' ? '-speed' : '');
 
 export interface RankedDraft {
   token: string;
@@ -14,9 +14,9 @@ export interface RankedDraft {
   finalized: boolean;
 }
 
-export function readRankedDraft(storage: Storage | undefined, token: string, deadline: number): RankedDraft | null {
+export function readRankedDraft(storage: Storage | undefined, mode: RankingMode, token: string, deadline: number): RankedDraft | null {
   try {
-    const draft = JSON.parse(storage?.getItem(rankedDraftKey) ?? 'null');
+    const draft = JSON.parse(storage?.getItem(rankedDraftKey(mode)) ?? 'null');
     if (!draft || draft.token !== token || draft.deadline !== deadline || typeof draft.finalized !== 'boolean') return null;
     const days = parseRankedDays(draft.days);
     return days && (!draft.finalized || days.at(-1)?.endedBy)
@@ -32,10 +32,10 @@ export class RankingRequestError extends Error {
   }
 }
 
-export async function rankingRequest<T>(body?: RankingCommand, token?: string): Promise<T> {
+export async function rankingRequest<T>(mode: RankingMode, body?: RankingCommand, token?: string): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(endpoint, {
+    response = await fetch(mode === 'speed' ? endpoint + '?mode=speed' : endpoint, {
       method: body ? 'POST' : 'GET',
       headers: {
         ...(body ? { 'Content-Type': 'application/json' } : {}),

@@ -1,7 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { neon, NeonDbError, type NeonQueryFunction } from '@neondatabase/serverless';
-import { advanceRankedRun, canContinue, parseRankingCommand, rankingSeason } from '../server/ranking-game.js';
-import type { RankedRun, RankedSession } from '../src/ranking-types.ts';
+import { advanceRankedRun, canContinue, parseRankingCommand, rankingSeason, speedRankingSeason } from '../server/ranking-game.js';
+import type { RankedRun, RankedSession, RankingMode } from '../src/ranking-types.ts';
 
 const headers = { 'Cache-Control': 'no-store' };
 const json = (value: unknown, status = 200) => Response.json(value, { status, headers });
@@ -20,10 +20,21 @@ function session(run: RankedRun, revision: number, token?: string) {
   return json({ ...result, ...(token ? { token } : {}) });
 }
 
-async function leaderboard(request: Request, sql: NeonQueryFunction<false, false>) {
+async function leaderboard(request: Request, sql: NeonQueryFunction<false, false>, mode: RankingMode) {
   const token = bearerToken(request);
   const tokenHash = token ? hash(token) : null;
-  const entries = await sql`
+  const entries = mode === 'speed' ? await sql`
+    SELECT nickname, days, correct, attended, avatar, COALESCE(token_hash = ${tokenHash}::text, false) AS "current"
+    FROM (
+      SELECT DISTINCT ON (lower(nickname)) nickname, days, correct, scored_at, token_hash,
+        (state->>'attended')::integer AS attended, state->'avatar' AS avatar
+      FROM ranking_runs
+      WHERE season = ${speedRankingSeason} AND (state->>'attended')::integer > 0
+      ORDER BY lower(nickname), attended DESC, correct DESC, scored_at, token_hash
+    ) AS best
+    ORDER BY attended DESC, correct DESC, scored_at, token_hash
+    LIMIT 20
+  ` : await sql`
     SELECT nickname, days, correct, avatar, COALESCE(token_hash = ${tokenHash}::text, false) AS "current"
     FROM (
       SELECT DISTINCT ON (lower(nickname)) nickname, days, correct, scored_at, token_hash, state->'avatar' AS avatar
@@ -37,7 +48,8 @@ async function leaderboard(request: Request, sql: NeonQueryFunction<false, false
   return json({ entries });
 }
 
-async function play(request: Request, sql: NeonQueryFunction<false, false>) {
+async function play(request: Request, sql: NeonQueryFunction<false, false>, mode: RankingMode) {
+  const season = mode === 'speed' ? speedRankingSeason : rankingSeason;
   if (Number(request.headers.get('Content-Length')) > maxBody) return json({ error: 'Pedido muito grande.' }, 413);
   const raw = await request.text();
   if (raw.length > maxBody) return json({ error: 'Pedido muito grande.' }, 413);
@@ -55,10 +67,11 @@ async function play(request: Request, sql: NeonQueryFunction<false, false>) {
     const run: RankedRun = {
       nickname: move.nickname, seed: randomBytes(4).readUInt32BE(), days: 0, correct: 0, shift: null,
       ...(move.avatar ? { avatar: move.avatar } : {}),
+      ...(mode === 'speed' ? { mode, attended: 0 } : {}),
     };
     await sql`
       INSERT INTO ranking_runs (token_hash, season, nickname, state)
-      VALUES (${hash(token)}, ${rankingSeason}, ${run.nickname}, ${JSON.stringify(run)}::jsonb)
+      VALUES (${hash(token)}, ${season}, ${run.nickname}, ${JSON.stringify(run)}::jsonb)
     `;
     return session(run, 0, token);
   }
@@ -67,7 +80,7 @@ async function play(request: Request, sql: NeonQueryFunction<false, false>) {
   if (!token) return json({ error: 'Sessão ranqueada indisponível.' }, 401);
   const tokenHash = hash(token);
   const [row] = await sql`
-    SELECT state, revision FROM ranking_runs WHERE token_hash = ${tokenHash} AND season = ${rankingSeason}
+    SELECT state, revision FROM ranking_runs WHERE token_hash = ${tokenHash} AND season = ${season}
   `;
   if (!row) return json({ error: 'Sessão ranqueada indisponível.' }, 404);
   const { state, revision } = row as { state: RankedRun; revision: number };
@@ -80,9 +93,10 @@ async function play(request: Request, sql: NeonQueryFunction<false, false>) {
 
   const [saved] = await sql`
     UPDATE ranking_runs SET state = ${JSON.stringify(updated)}::jsonb, nickname = ${updated.nickname},
-      scored_at = CASE WHEN days <> ${updated.days} OR correct <> ${updated.correct} THEN now() ELSE scored_at END,
+      scored_at = CASE WHEN days <> ${updated.days} OR correct <> ${updated.correct}
+        OR COALESCE((state->>'attended')::integer, 0) <> ${updated.attended ?? 0} THEN now() ELSE scored_at END,
       days = ${updated.days}, correct = ${updated.correct}, revision = revision + 1
-    WHERE token_hash = ${tokenHash} AND season = ${rankingSeason} AND revision = ${revision}
+    WHERE token_hash = ${tokenHash} AND season = ${season} AND revision = ${revision}
     RETURNING revision
   `;
   return saved ? session(updated, revision + 1) : conflict();
@@ -95,8 +109,9 @@ export async function handleRanking(request: Request, connection: string | undef
   const unavailable = (detail: string) => rankingUnavailable(detail, development);
   if (!connection) return unavailable('A API do ranking não recebeu DATABASE_URL. Confira o .env da raiz e reinicie o servidor.');
   try {
+    const mode = new URL(request.url).searchParams.get('mode') === 'speed' ? 'speed' : 'infinite';
     const sql = neon(connection, { fetchOptions: { signal: AbortSignal.timeout(8000) } });
-    return await (request.method === 'GET' ? leaderboard(request, sql) : play(request, sql));
+    return await (request.method === 'GET' ? leaderboard(request, sql, mode) : play(request, sql, mode));
   } catch (error) {
     if (error instanceof NeonDbError) {
       if (error.code === '42P01') {

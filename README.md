@@ -47,6 +47,8 @@ No menu **Ranking global**, o jogador consulta o Top 20 e monta um personagem co
 
 Para classificar um dia, é preciso manter a licença e acertar ao menos um veredito durante os três minutos. O navegador guarda as decisões e avança a fila localmente. O resultado acumulado entra no ranking ao encerrar a partida, inclusive quando a licença é suspensa ou a partida chega a um dia sem acertos. Se o envio falhar, o progresso fica pendente no mesmo navegador e pode ser reenviado pelo relatório. A campanha e o Modo Infinito local usam o salvamento habitual. O arquivo offline `dist/jogar.html` funciona com os modos locais.
 
+A aba **Desafio 3 min** tem uma fila contínua e uma classificação própria. Cada veredito conta como um atendimento, mesmo quando a decisão é incorreta. O primeiro desempate é o número de acertos e o segundo é o horário de registro do resultado. A tentativa dura três minutos sem suspensão de licença. O resultado é publicado ao fim do cronômetro e tentativas encerradas antes do tempo ficam fora do placar. O desafio usa a tabela existente e mantém o melhor resultado por nome.
+
 ### Publicação na Vercel
 
 1. Importe o repositório como projeto Vite na Vercel. Use a versão Node.js 22 ou posterior, o comando `npm run build` e o diretório de saída `dist`. A Vercel serve a função em `/api/ranking`.
