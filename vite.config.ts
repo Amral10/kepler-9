@@ -8,13 +8,14 @@ export default defineConfig({
     apply: 'serve',
     async configureServer(server) {
       const { mode, envDir } = server.config;
-      const { DATABASE_URL } = loadEnv(mode, envDir, 'DATABASE_URL');
-      const [{ handleRanking }, { handleFeedback }] = await Promise.all([
-        import('./api/ranking.ts'), import('./api/feedback.ts'),
+      const { DATABASE_URL, FEEDBACK_ADMIN_TOKEN } = loadEnv(mode, envDir, ['DATABASE_URL', 'FEEDBACK_ADMIN_TOKEN']);
+      const [{ handleRanking }, { handleFeedback }, { handleFeedbackInbox }] = await Promise.all([
+        import('./api/ranking.ts'), import('./api/feedback.ts'), import('./api/feedback-inbox.ts'),
       ]);
       const routes = new Map([
         ['/api/ranking', (request: Request) => handleRanking(request, DATABASE_URL, true)],
         ['/api/feedback', (request: Request) => handleFeedback(request, DATABASE_URL)],
+        ['/api/feedback-inbox', (request: Request) => handleFeedbackInbox(request, DATABASE_URL, FEEDBACK_ADMIN_TOKEN)],
       ]);
 
       server.middlewares.use((incoming, outgoing, next) => {

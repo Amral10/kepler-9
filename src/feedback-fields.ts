@@ -9,3 +9,12 @@ export const feedbackLimits = {
   message: 3000,
   email: 254,
 };
+
+export interface FeedbackEntry {
+  id: string;
+  category: keyof typeof feedbackCategories;
+  subject: string;
+  message: string;
+  email: string | null;
+  createdAt: string;
+}

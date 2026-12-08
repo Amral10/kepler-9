@@ -201,6 +201,28 @@ details > p, details > ul { margin-top: .55rem; }
 .feedback-fields textarea { resize: vertical; }
 .feedback-fields button { justify-self: start; }
 #feedback-status:not(:empty) { margin-top: 1rem; }
+.feedback-inbox { width: min(100%, 56rem); }
+.feedback-inbox-heading, .feedback-entry-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .4rem 1rem;
+}
+.feedback-inbox h1 { font-size: clamp(1.9rem, 5vw, 3rem); }
+.feedback-inbox-entries { display: grid; gap: .85rem; padding: 0; list-style: none; }
+.feedback-inbox-entries:not(:empty), #inbox-status:not(:empty), #inbox-more { margin-top: 1rem; }
+.feedback-entry {
+  padding: clamp(.85rem, 3vw, 1.25rem);
+  border: 1px solid var(--iris);
+  border-radius: .75rem;
+  background: var(--ink);
+  overflow-wrap: anywhere;
+}
+.feedback-entry-meta, .feedback-entry-email { color: var(--muted); font-size: .88rem; }
+.feedback-entry-meta span { color: var(--mint); font-weight: 750; }
+.feedback-entry h2 { margin-top: .5rem; }
+.feedback-entry-message { margin-top: .6rem; white-space: pre-wrap; }
 .back { justify-self: start; align-self: start; }
 .level-map h1 { margin: clamp(.8rem, 3vh, 2rem) 0; }
 .level-grid {

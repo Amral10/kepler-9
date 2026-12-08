@@ -64,3 +64,5 @@ A função cria a sessão e registra o início da partida. No envio final, o ser
 ## Feedback dos jogadores
 
 O link **Feedback** na tela inicial abre o formulário de relatos e sugestões. A rota `/api/feedback` grava as mensagens no Neon usando a mesma `DATABASE_URL` do ranking. Execute [server/feedback.sql](server/feedback.sql) no SQL Editor do Neon em cada ambiente. Leia os relatos na tabela `player_feedback`, ordenando por `created_at` decrescente. O e-mail, quando preenchido, fica disponível na tabela para retorno.
+
+Para consultar os relatos pelo site, configure `FEEDBACK_ADMIN_TOKEN` com uma senha aleatória. Você pode gerá-la com `openssl rand -hex 32`. Guarde o valor no `.env` para rodar localmente e nas variáveis de ambiente do projeto para publicar na Vercel. Reinicie o Vite ou publique um novo deploy depois de configurar. Digite `/feedback` no endereço do site e entre com essa senha. Os relatos aparecem do mais recente ao mais antigo.

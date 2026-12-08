@@ -1,5 +1,6 @@
 import './style.css';
 import { mountFeedback } from './feedback.ts';
+import { mountFeedbackInbox } from './feedback-inbox.ts';
 import { animateDeskArrival, animateDeskDeparture, canAnimateDesk } from './desk-motion.ts';
 import { mountTraining } from './training.ts';
 import { infiniteGeneration, missions, reasons, type Case, type DocumentKind, type Reason } from './cases.ts';
@@ -1020,5 +1021,9 @@ document.addEventListener('keydown', event => {
   pause();
 });
 
-paint();
-window.setInterval(checkTime, 250);
+if (location.pathname === '/feedback') {
+  mountFeedbackInbox(app);
+} else {
+  paint();
+  window.setInterval(checkTime, 250);
+}
