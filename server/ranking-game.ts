@@ -1,7 +1,7 @@
 import { infiniteGeneration } from '../src/cases.js';
 import { createShift, finishShift, initialCareer, nextCareer, queueForShift, recordDecision } from '../src/game.js';
 import { parseRankingAvatar } from '../src/ranking-avatar.js';
-import { canAdvanceRankedDay, parseRankedDays, parseRankedVerdict, replayRankedDays, scoreRankedDay, speedDuration } from '../src/ranked-batch.js';
+import { canAdvanceRankedDay, parseRankedDays, parseRankedVerdict, rankedShiftDuration, replayRankedDays, scoreRankedDay, speedDuration } from '../src/ranked-batch.js';
 import type { RankingCommand, RankingMove, RankedRun } from '../src/ranking-types.ts';
 
 export const rankingSeason = 1;
@@ -25,6 +25,9 @@ export function parseRankingCommand(input: unknown): RankingCommand | null {
   }
   if (body.action === 'sync') return { action: 'sync' };
   if (!validRevision) return null;
+  if ((body.action === 'pause' || body.action === 'resume') && typeof body.startedAt === 'number' && Number.isSafeInteger(body.startedAt)) {
+    return { action: body.action, startedAt: body.startedAt, revision };
+  }
   if (body.action === 'begin' || body.action === 'close' || body.action === 'start-batch') return { action: body.action, revision };
   if (body.action === 'finish-batch') {
     const days = parseRankedDays(body.days);
@@ -48,6 +51,26 @@ export function advanceRankedRun(run: RankedRun, move: RankingMove, now: number)
   if (move.action === 'finish-batch') {
     const finished = replayRankedDays(run, move.days, now);
     return finished?.shift?.end ? finished : null;
+  }
+  if (move.action === 'pause' || move.action === 'resume') {
+    if (!run.buffered || !shift || shift.end) return null;
+    const duration = rankedShiftDuration(shift);
+    const firstStart = shift.deadline - duration;
+    const pauses = run.pauses ?? [];
+    const last = pauses.at(-1);
+    const { startedAt } = move;
+    if (startedAt < firstStart || startedAt > now ||
+      (startedAt !== firstStart && (shift.speedTrial || startedAt < shift.deadline)) ||
+      (last && (startedAt < last.startedAt || (startedAt !== last.startedAt && startedAt < (last.until ?? last.from))))) return null;
+    if (last && last.until === undefined) {
+      if (last.startedAt !== startedAt || now < last.from) return null;
+      return move.action === 'pause' ? run : { ...run, pauses: [...pauses.slice(0, -1), { ...last, until: now }] };
+    }
+    if (move.action === 'resume') return run;
+    const deadline = pauses.reduce((end, pause) =>
+      pause.startedAt === startedAt ? end + ((pause.until ?? pause.from) - pause.from) : end, startedAt + duration);
+    if (now >= deadline) return null;
+    return { ...run, pauses: [...pauses, { startedAt, from: now }] };
   }
   if (run.buffered) return move.action === 'sync' || (move.action === 'start-batch' && !shift?.end) ? run : null;
   if (run.mode === 'speed') {

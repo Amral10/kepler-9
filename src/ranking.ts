@@ -1,4 +1,5 @@
 import { parseRankedDays } from './ranked-batch.ts';
+import type { Shift } from './game.ts';
 import type { RankedDay, RankingCommand, RankingEntry, RankingMode, RankedSession } from './ranking-types.ts';
 
 const endpoint = '/api/ranking';
@@ -12,6 +13,7 @@ export interface RankedDraft {
   deadline: number;
   days: RankedDay[];
   finalized: boolean;
+  pausedDesk?: Pick<Shift, 'slots' | 'questioned' | 'notes' | 'inspection'> & { handled: number };
 }
 
 export function readRankedDraft(storage: Storage | undefined, mode: RankingMode, token: string, deadline: number): RankedDraft | null {
@@ -19,8 +21,12 @@ export function readRankedDraft(storage: Storage | undefined, mode: RankingMode,
     const draft = JSON.parse(storage?.getItem(rankedDraftKey(mode)) ?? 'null');
     if (!draft || draft.token !== token || draft.deadline !== deadline || typeof draft.finalized !== 'boolean') return null;
     const days = parseRankedDays(draft.days);
-    return days && (!draft.finalized || days.at(-1)?.endedBy)
-      ? { token, deadline, days, finalized: draft.finalized } : null;
+    if (!days || (draft.finalized && !days.at(-1)?.endedBy)) return null;
+    const snapshot = draft.pausedDesk;
+    const pausedDesk = snapshot && Number.isSafeInteger(snapshot.handled) && Array.isArray(snapshot.slots)
+      && snapshot.slots.length === 2 && typeof snapshot.questioned === 'boolean' && snapshot.notes
+      && typeof snapshot.notes === 'object' ? snapshot as RankedDraft['pausedDesk'] : undefined;
+    return { token, deadline, days, finalized: draft.finalized, pausedDesk };
   } catch {
     return null;
   }

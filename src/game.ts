@@ -28,6 +28,8 @@ export interface Shift {
   speciesVariants?: true;
   rosterVersion?: 3 | 4 | 5 | 6 | 7 | 8 | 9 | typeof currentRosterVersion;
   deadline: number;
+  pausedAt?: number;
+  inspection?: { armed: Verdict | null; stamped: Verdict | null; reason: Reason | '' };
   credits: number;
   trust: number;
   decisions: Decision[];
@@ -127,6 +129,7 @@ export function assess(shift: Shift, candidate: Case, verdict: Verdict, reason: 
 
 export function finishShift(shift: Shift, end: End, total: number) {
   if (shift.end) return;
+  delete shift.pausedAt;
   if (shift.speedTrial || end === 'suspended') {
     shift.end = end;
     return;
@@ -137,7 +140,7 @@ export function finishShift(shift: Shift, end: End, total: number) {
 
 export function recordDecision(shift: Shift, queue: readonly Case[], verdict: Verdict, reason: Reason | '', now: number): Decision | undefined {
   const candidate = queue[shift.decisions.length];
-  if (shift.end || !candidate) return;
+  if (shift.end || shift.pausedAt !== undefined || !candidate) return;
   if (now >= shift.deadline) {
     finishShift(shift, 'time', queue.length);
     return;
@@ -165,7 +168,7 @@ export function nextCareer(shift: Shift): Career {
 }
 
 const storageKey = 'kepler-9-balcao-v1';
-const isNumber = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value);
+const isNumber = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value);
 const isCareer = (value: Career | undefined) => value && isNumber(value.next) && value.next >= 0 && value.next <= 3
   && isNumber(value.credits) && value.credits >= 0 && isNumber(value.trust) && value.trust >= 1 && value.trust <= 5;
 
@@ -185,6 +188,12 @@ export function readSave(storage: Storage | undefined): Save {
     if (shift.decisions.length > queue.length || shift.decisions.some((item, i) =>
       !item || item.id !== queue[i].id || typeof item.correct !== 'boolean')) return { ...save, shift: null };
     if (!shift.end && shift.decisions.length === queue.length) return { ...save, shift: null };
+    if (!isNumber(shift.pausedAt) || shift.pausedAt >= shift.deadline || shift.end) delete shift.pausedAt;
+    if (shift.inspection) {
+      const { armed, stamped, reason } = shift.inspection;
+      if (![null, 'allow', 'deny'].includes(armed) || ![null, armed].includes(stamped) ||
+          (reason !== '' && !Object.hasOwn(reasons, reason)) || (stamped === 'deny' && !reason)) delete shift.inspection;
+    }
     return save;
   } catch {
     return newSave();

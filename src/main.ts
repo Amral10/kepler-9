@@ -4,7 +4,7 @@ import { mountTraining } from './training.ts';
 import { infiniteGeneration, missions, reasons, type Case, type DocumentKind, type Reason } from './cases.ts';
 import { approvedShift, availablePapers, compareFields, createShift, extendQueue, finishShift, initialCareer, nextCareer,
   queueForShift, readSave, recordDecision, rulesForShift, writeSave, type Career, type Decision, type Mode, type Shift, type Slot, type Verdict } from './game.ts';
-import { briefing, desk, escape, home, levels, rankingAvatarCount, rankingAvatarDescription,
+import { briefing, desk, escape, home, levels, pauseMenu, rankingAvatarCount, rankingAvatarDescription,
   rankingAvatarOptions, rankingPortrait, rankingView, report, timeLabel, type Evidence, type Reference, type Screen } from './view.ts';
 
 import { avatarLabels, avatarOptions, defaultRankingAvatar, parseRankingAvatar, randomRankingAvatar, type RankingAvatar } from './ranking-avatar.ts';
@@ -20,6 +20,7 @@ const confirmationMessage = document.querySelector('#confirmation-message')!;
 const confirmationAccept = document.querySelector<HTMLButtonElement>('#confirmation-accept')!;
 let confirmAction: (() => void) | null = null;
 let unmountTraining: (() => void) | undefined;
+let pauseMenuOpen = false;
 
 function askConfirmation(title: string, message: string, label: string, action: () => void) {
   if (confirmation.open) return;
@@ -65,9 +66,9 @@ let reference: Reference = 'rules';
 let noteCaseId: string | null = null;
 let selected: Evidence | null = null;
 let comparison = '';
-let armed: Verdict | null = null;
-let stamped: Verdict | null = null;
-let reason: Reason | '' = '';
+let armed: Verdict | null = save.shift?.inspection?.armed ?? null;
+let stamped: Verdict | null = save.shift?.inspection?.stamped ?? null;
+let reason: Reason | '' = save.shift?.inspection?.reason ?? '';
 let last: Decision | null = save.shift?.decisions.at(-1) ?? null;
 let draggedPaper: DocumentKind | null = null;
 let stampDrag: { pointer: number; verdict: Verdict; x: number; y: number; preview: HTMLElement | null } | null = null;
@@ -120,6 +121,12 @@ function stopRankedView() {
   last = save.shift?.decisions.at(-1) ?? null;
   pending = null;
   clearInspection();
+  restoreInspection(save.shift);
+}
+
+function restoreInspection(shift: Shift | null) {
+  if (!shift?.inspection) return;
+  ({ armed, stamped, reason } = shift.inspection);
 }
 
 async function rankingTask(task: () => Promise<void>) {
@@ -232,10 +239,17 @@ function updateRankedSession(session: RankedSessionResponse) {
       shift.questioned = previous.questioned;
     } else clearInspection();
   } else clearInspection();
+  const pausedDesk = rankedDraft?.pausedDesk;
+  if (!shift.end && pausedDesk?.handled === shift.decisions.length) {
+    const { slots, questioned, notes, inspection } = pausedDesk;
+    Object.assign(shift, { slots, questioned, notes, inspection });
+    restoreInspection(shift);
+  }
   queue = queueForShift(shift);
   last = shift.decisions.at(-1) ?? null;
   pending = null;
-  navigate(shift.end ? 'report' : 'desk');
+  if (!shift.end && screen === 'desk') paint();
+  else navigate(shift.end ? 'report' : 'desk');
 }
 
 function sendRankedMove(move: RankingMove) {
@@ -282,6 +296,7 @@ function restoreRankedDraft(run: RankedRun, shift: Shift) {
 function beginLocalRankedDay(shift: Shift) {
   const now = Math.max(rankedNow(), shift.deadline);
   const next = nextRankedDay(shift, now);
+  delete rankedDraft!.pausedDesk;
   rankedDraft!.days.push({ startedAt: now, decisions: [], endedBy: null });
   rankedLocalRun = { ...rankedLocalRun!, shift: next };
   save.shift = next;
@@ -293,10 +308,10 @@ function beginLocalRankedDay(shift: Shift) {
   navigate('desk');
 }
 
-function finishLocalRankedDay(shift: Shift, endedBy: 'time' | 'closed' | 'suspended') {
+function finishLocalRankedDay(shift: Shift, endedBy: 'time' | 'closed' | 'suspended', closedAt?: number) {
   const day = rankedDraft!.days.at(-1)!;
   day.endedBy = endedBy;
-  if (endedBy === 'closed') day.closedAt = Math.min(rankedNow(), shift.deadline - 1);
+  if (endedBy === 'closed') day.closedAt = Math.min(closedAt ?? rankedNow(), shift.deadline - 1);
   rankedLocalRun = scoreRankedDay(rankedLocalRun!, shift);
   rankedDraft!.finalized = !canAdvanceRankedDay(shift);
   persistRankedDraft();
@@ -320,7 +335,7 @@ function checkTime() {
   const shift = save.shift;
   if (!shift || shift.end) return;
   const now = isRanked() ? rankedNow() : Date.now();
-  const seconds = Math.max(0, Math.ceil((shift.deadline - now) / 1000));
+  const seconds = Math.max(0, Math.ceil((shift.deadline - (shift.pausedAt ?? now)) / 1000));
   if (seconds <= 0 && isRanked()) {
     if (rankedDraft) {
       finishShift(shift, 'time', queue.length);
@@ -336,7 +351,9 @@ function checkTime() {
   const clock = app.querySelector('#clock');
   if (clock) {
     clock.textContent = timeLabel(seconds);
-    clock.classList.toggle('urgent', seconds <= 60);
+    clock.classList.toggle('urgent', seconds <= 60 && shift.pausedAt === undefined);
+    clock.classList.toggle('clock-paused', shift.pausedAt !== undefined);
+    clock.setAttribute('aria-label', shift.pausedAt === undefined ? 'Tempo restante' : 'Tempo restante, turno pausado');
   }
 }
 
@@ -346,7 +363,6 @@ function paint(focus?: string) {
   const active = document.activeElement as HTMLElement | null;
   const dataset = active && app.contains(active) ? Object.entries(active.dataset).find(([key]) =>
     ['action', 'evidence', 'reference', 'stamp', 'open', 'return', 'avatarCategory', 'avatarPiece'].includes(key)) : undefined;
-  const previousMenu = app.querySelector<HTMLDetailsElement>('#shift-menu')?.open;
   const focusSelector = dataset && dataset[1] !== undefined
     ? `[data-${dataset[0].replace(/[A-Z]/g, letter => '-' + letter.toLowerCase())}="${CSS.escape(dataset[1])}"]`
     : active?.id && app.contains(active) ? `#${CSS.escape(active.id)}` : undefined;
@@ -367,6 +383,11 @@ function paint(focus?: string) {
   if (screen === 'desk' && shift && candidate) content = desk({
     shift, candidate, total: queue.length, reference, noteCases: queue.slice(0, shift.decisions.length + 1), noteCaseId, selected, comparison, armed, stamped, reason, last,
   });
+  if (screen === 'desk' && shift && !shift.end && (pauseMenuOpen || shift.pausedAt !== undefined)) {
+    const pauseMessage = rankingMessage || (shift.pausedAt !== undefined && !storageAvailable
+      ? 'Turno pausado. O navegador bloqueou o salvamento. Mantenha esta aba aberta para preservar o progresso.' : '');
+    content += pauseMenu(isRanked(), shift.pausedAt !== undefined, rankingBusy, pauseMessage);
+  }
   if (screen === 'report' && shift) content = report(shift, queue.length, isRanked() && rankedSession
     ? { ...(rankedLocalRun ?? rankedSession.run),
       canContinue: rankedDraft ? !rankedDraft.finalized && canAdvanceRankedDay(shift) : rankedSession.canContinue,
@@ -377,8 +398,14 @@ function paint(focus?: string) {
     content = content.replace('</main>', `<p class="ranking-notice" role="status">${escape(rankingMessage || 'Conectando ao ranking…')} ${retry}</p></main>`);
   }
   app.innerHTML = content + (storageAvailable ? '' : '<p class="storage-notice" role="status">O navegador está bloqueando o salvamento deste turno.</p>');
-  const menu = app.querySelector<HTMLDetailsElement>('#shift-menu');
-  if (menu && previousMenu && !focus) menu.open = true;
+  const menu = app.querySelector<HTMLDialogElement>('#pause-menu');
+  if (menu) {
+    menu.addEventListener('cancel', event => {
+      event.preventDefault();
+      if (!confirmation.open && !rankingBusy) unpause();
+    });
+    menu.showModal();
+  }
   const avatarViewport = app.querySelector('.avatar-scroll');
   if (avatarViewport && avatarScroll !== undefined) avatarViewport.scrollTop = avatarScroll;
   const target = focus ?? focusSelector;
@@ -392,6 +419,7 @@ function navigate(next: Screen) {
   unmountTraining = undefined;
   dismissConfirmation();
   clearStampDrag();
+  pauseMenuOpen = false;
   screen = next;
   paint('#conteudo');
   window.scrollTo(0, 0);
@@ -478,6 +506,8 @@ function applyStamp(verdict: Verdict) {
 
 async function advanceDesk(decision: Decision, shift: Shift) {
   extendQueue(shift, queue);
+  delete shift.inspection;
+  if (rankedDraft && isRanked()) delete rankedDraft.pausedDesk;
   last = decision;
   clearInspection();
   if (isRanked()) persistRankedDraft();
@@ -498,6 +528,85 @@ async function advanceDesk(decision: Decision, shift: Shift) {
   if (animate) animateDeskArrival(app);
 }
 
+function changeRankedPause(action: 'pause' | 'resume') {
+  const day = rankedDraft?.days.at(-1);
+  if (!day || !rankedSession) return;
+  sendRankedMove(action === 'pause' ? { action: 'pause', startedAt: day.startedAt }
+    : { action: 'resume', startedAt: day.startedAt });
+}
+
+function pause() {
+  const shift = save.shift;
+  if (screen !== 'desk' || !shift || shift.end || rankingBusy
+      || app.querySelector<HTMLElement>('.inspection-workspace')?.inert) return;
+  if (shift.pausedAt !== undefined) return;
+  clearPaperDrag();
+  clearStampDrag();
+  pauseMenuOpen = true;
+  shift.inspection = { armed, stamped, reason };
+  if (isRanked()) {
+    if (rankedDraft) {
+      const { slots, questioned, notes, inspection } = shift;
+      rankedDraft.pausedDesk = { handled: shift.decisions.length, slots, questioned, notes, inspection };
+      persistRankedDraft();
+    }
+    changeRankedPause('pause');
+    return;
+  }
+  const now = Date.now();
+  if (now >= shift.deadline) {
+    checkTime();
+    return;
+  }
+  shift.pausedAt = now;
+  store();
+  paint();
+}
+
+function unpause() {
+  const shift = save.shift;
+  if (!shift || shift.end || rankingBusy) return;
+  pauseMenuOpen = false;
+  if (shift.pausedAt !== undefined && isRanked()) {
+    changeRankedPause('resume');
+    return;
+  }
+  if (shift.pausedAt !== undefined) {
+    shift.deadline = Date.now() + (shift.deadline - shift.pausedAt);
+    delete shift.pausedAt;
+    delete shift.inspection;
+    store();
+  }
+  paint('[data-action="pause"]');
+}
+
+function restartShift(shift: Shift) {
+  if (isRanked()) {
+    askConfirmation('Começar nova partida?', 'A nova partida substituirá a atual. O progresso ainda não publicado será descartado.', 'Nova partida', () => {
+      const { nickname, avatar } = rankedSession!.run;
+      void rankingTask(async () => updateRankedSession(await rankingRequest<RankedSessionResponse>(rankingMode, {
+        action: 'create', nickname, ...(avatar ? { avatar } : {}),
+      })));
+    });
+    return;
+  }
+  askConfirmation('Reiniciar turno?', 'Você voltará ao primeiro viajante deste turno. As decisões e anotações do turno serão descartadas.', 'Reiniciar turno', () => {
+    const credits = shift.credits - shift.decisions.reduce((total, decision) => total + decision.credits, 0);
+    const trust = shift.trust - shift.decisions.reduce((total, decision) => total + decision.trust, 0);
+    const seconds = shift.mode === 'campaign' ? missions[shift.index].seconds : infiniteGeneration.seconds;
+    const fresh = createShift(shift.mode, shift.index, shift.seed, seconds, { next: shift.index, credits, trust }, Date.now());
+    save.shift = {
+      ...fresh, expandedRoster: shift.expandedRoster, randomNames: shift.randomNames, continuous: shift.continuous,
+      speciesVariants: shift.speciesVariants, rosterVersion: shift.rosterVersion,
+    };
+    queue = queueForShift(save.shift);
+    last = null;
+    clearInspection();
+    store();
+    navigate('desk');
+  });
+}
+
 function perform(action: string) {
   const shift = save.shift;
   if (action.startsWith('mission-')) {
@@ -506,6 +615,20 @@ function perform(action: string) {
     return;
   }
   switch (action) {
+    case 'pause':
+      pause();
+      break;
+    case 'unpause':
+      unpause();
+      break;
+    case 'restart-shift':
+      if (shift && !shift.end) restartShift(shift);
+      break;
+    case 'save-exit':
+      if (shift?.pausedAt === undefined) return;
+      if (isRanked()) openRanking(rankingMode);
+      else perform('home');
+      break;
     case 'home':
       stopRankedView();
       rankingMessage = '';
@@ -548,7 +671,7 @@ function perform(action: string) {
       unmountTraining = mountTraining(app, completed => {
         if (origin === 'desk') navigate(save.shift?.end ? 'report' : 'desk');
         else navigate(completed || origin === 'levels' ? 'levels' : 'home');
-      }, origin === 'desk' ? 'Voltar ao turno' : 'Ver campanha', origin === 'desk');
+      }, origin === 'desk' ? 'Voltar ao turno' : 'Ver campanha', origin === 'desk' && shift?.pausedAt === undefined);
       break;
     }
     case 'infinite':
@@ -634,9 +757,10 @@ function perform(action: string) {
           : 'Os acertos serão enviados ao ranking. Para classificar o dia atual, é preciso completar o tempo.';
         askConfirmation('Encerrar partida ranqueada?', message, 'Encerrar partida', () => {
           if (!rankedDraft) return;
-          const end = rankedNow() >= shift.deadline ? 'time' : 'closed';
+          const at = shift.pausedAt ?? rankedNow();
+          const end = at >= shift.deadline ? 'time' : 'closed';
           finishShift(shift, end, queue.length);
-          finishLocalRankedDay(shift, end);
+          finishLocalRankedDay(shift, end, at);
           if (end === 'time' && !rankedDraft.finalized) perform('end-ranked');
         });
         return;
@@ -882,6 +1006,13 @@ app.addEventListener('pointercancel', event => {
 
 app.addEventListener('lostpointercapture', event => {
   if (event.target === app && stampDrag?.pointer === event.pointerId) clearStampDrag();
+});
+
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || event.defaultPrevented || screen !== 'desk'
+      || confirmation.open || app.querySelector('dialog[open]')) return;
+  event.preventDefault();
+  pause();
 });
 
 paint();

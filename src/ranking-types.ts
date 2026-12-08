@@ -21,6 +21,7 @@ export interface RankedRun extends RankingEntry {
   seed: number;
   shift: Shift | null;
   buffered?: true;
+  pauses?: { startedAt: number; from: number; until?: number }[];
 }
 
 export interface RankedSession {
@@ -49,6 +50,8 @@ export type RankingMove =
   | ({ action: 'profile'; avatar: RankingAvatar } & RankingProfile)
   | { action: 'begin' }
   | { action: 'start-batch' }
+  | { action: 'pause'; startedAt: number }
+  | { action: 'resume'; startedAt: number }
   | { action: 'finish-batch'; days: RankedDay[] }
   | { action: 'close' }
   | ({ action: 'decision' } & RankedVerdict);

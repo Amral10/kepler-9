@@ -76,20 +76,29 @@ export function replayRankedDays(run: RankedRun, days: RankedDay[], now: number)
       if (!canAdvanceRankedDay(shift) || day.startedAt < shift.deadline) return null;
       shift = nextRankedDay(shift, day.startedAt);
     }
+    const pauses = run.pauses?.filter(pause => pause.startedAt === day.startedAt) ?? [];
+    for (const pause of pauses) {
+      if (pause.from >= shift.deadline) return null;
+      if (pause.until !== undefined) shift.deadline += pause.until - pause.from;
+    }
     const queue = queueForShift(shift);
     let lastAt = day.startedAt;
     for (const move of day.decisions) {
       if (shift.end || move.at < lastAt || move.at > now || move.at >= shift.deadline ||
+          pauses.some(pause => move.at >= pause.from && (pause.until === undefined || move.at < pause.until)) ||
           queue[shift.decisions.length]?.id !== move.candidate) return null;
       shift.questioned = move.questioned;
       if (!recordDecision(shift, queue, move.verdict, move.reason, move.at)) return null;
       extendQueue(shift, queue);
       lastAt = move.at;
     }
-    if (day.endedBy === 'time' && !shift.end && now >= shift.deadline) {
+    const latestPause = pauses.at(-1);
+    if (!shift.end && latestPause && latestPause.until === undefined) shift.pausedAt = latestPause.from;
+    if (day.endedBy === 'time' && !shift.end && shift.pausedAt === undefined && now >= shift.deadline) {
       finishShift(shift, 'time', queue.length);
     } else if (day.endedBy === 'closed' && !shift.end && day.closedAt !== undefined &&
-        day.closedAt >= lastAt && day.closedAt < shift.deadline && day.closedAt <= now) {
+        day.closedAt >= lastAt && day.closedAt < shift.deadline && day.closedAt <= now &&
+        !pauses.some(pause => day.closedAt! > pause.from && (pause.until === undefined || day.closedAt! < pause.until))) {
       finishShift(shift, 'closed', queue.length);
     } else if (day.endedBy === 'suspended' && shift.end === 'suspended') {
       // A suspensão já foi aplicada pelo último veredito.

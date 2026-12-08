@@ -3,7 +3,7 @@ import test from 'node:test';
 import { violations } from '../src/cases.ts';
 import { extendQueue, queueForShift, recordDecision, rulesForShift } from '../src/game.ts';
 import { defaultRankingAvatar } from '../src/ranking-avatar.ts';
-import { nextRankedDay, speedDuration } from '../src/ranked-batch.ts';
+import { nextRankedDay, replayRankedDays, speedDuration } from '../src/ranked-batch.ts';
 import type { RankedDay, RankedRun, RankingMove } from '../src/ranking-types.ts';
 import { advanceRankedRun, canContinue, parseRankingCommand } from '../server/ranking-game.ts';
 
@@ -167,4 +167,44 @@ test('the speed ranking counts all travelers from one full three-minute attempt'
   }, shift.deadline)!;
   assert.equal(closed.attended, 0);
   assert.equal(closed.correct, 0);
+});
+
+test('ranked pauses freeze the clock using server timestamps and reject decisions during a pause', () => {
+  const startedAt = 1000;
+  const run = advanceRankedRun({ ...initial(), mode: 'speed' }, { action: 'start-batch' }, startedAt)!;
+  const originalDeadline = run.shift!.deadline;
+  const move = correctMove(run);
+  const paused = advanceRankedRun(run, { action: 'pause', startedAt }, 4000)!;
+  assert.equal(advanceRankedRun(paused, { action: 'pause', startedAt }, 5000), paused);
+  assert.equal(advanceRankedRun(run, { action: 'pause', startedAt }, originalDeadline), null);
+  const day: RankedDay = { startedAt, decisions: [{ ...move, at: 2000 }], endedBy: 'time' };
+  const restored = replayRankedDays(paused, [{ ...day, endedBy: null }], originalDeadline + 4000);
+  assert.equal(restored?.shift?.pausedAt, 4000);
+  assert.equal(restored?.shift?.decisions.length, 1);
+  const resumed = advanceRankedRun(paused, { action: 'resume', startedAt }, originalDeadline + 4000)!;
+  const deadline = originalDeadline * 2;
+  assert.equal(advanceRankedRun(paused, { action: 'finish-batch', days: [day] }, deadline), null);
+  assert.equal(advanceRankedRun(resumed, { action: 'finish-batch', days: [day] }, deadline - 1), null);
+  assert.equal(advanceRankedRun(resumed, { action: 'finish-batch', days: [day] }, deadline)?.attended, 1);
+  assert.equal(advanceRankedRun(resumed, { action: 'finish-batch', days: [
+    { ...day, decisions: [{ ...move, at: 5000 }] },
+  ] }, deadline), null);
+
+  const closed = { ...day, endedBy: 'closed' as const, closedAt: 4000 };
+  assert.equal(advanceRankedRun(paused, { action: 'finish-batch', days: [closed] }, deadline)?.attended, 0);
+});
+
+test('ranked infinite days can start after the extended deadline and pause independently', () => {
+  const startedAt = 1000;
+  const run = advanceRankedRun(initial(), { action: 'start-batch' }, startedAt)!;
+  const firstPause = advanceRankedRun(run, { action: 'pause', startedAt }, 2000)!;
+  const resumed = advanceRankedRun(firstPause, { action: 'resume', startedAt }, 4000)!;
+  const deadline = run.shift!.deadline + 2000;
+  const oldDay: RankedDay = { startedAt, decisions: [{ ...correctMove(run), at: 1500 }], endedBy: 'time' };
+  const secondPause = advanceRankedRun(resumed, { action: 'pause', startedAt: deadline }, deadline + 1000)!;
+  const closedDay: RankedDay = { startedAt: deadline, decisions: [], endedBy: 'closed', closedAt: deadline + 1000 };
+  const result = advanceRankedRun(secondPause, { action: 'finish-batch', days: [oldDay, closedDay] }, deadline + 5000);
+  assert.equal(result?.days, 1);
+  assert.equal(result?.shift?.index, 1);
+  assert.equal(result?.shift?.end, 'closed');
 });

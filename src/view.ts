@@ -288,14 +288,38 @@ export function desk(vm: DeskView) {
     <div class="shift-ledger">${shift.speedTrial ? `<span>Atendidos <b>${shift.decisions.length}</b></span>`
       : `<span>Caixa <b>${shift.credits} cr</b></span><span>Confiança <b>${shift.trust}/5</b></span>`}</div>
     <div class="desk-controls">${vm.training ? '<span>Sem cronômetro</span>' : `<time id="clock" role="timer" aria-label="Tempo restante"></time>
-      <details class="shift-menu" id="shift-menu"><summary>Turno</summary><div class="shift-options">
-        ${button('Tutorial', 'training', 'text-button')}${button('Voltar ao menu', 'home', 'text-button')}
-        ${button('Encerrar turno', 'close-shift', 'text-button')}
-      </div></details>`}
+      <button type="button" class="pause-trigger" data-action="pause" aria-label="Pausar turno" aria-keyshortcuts="Escape" aria-haspopup="dialog">
+        <span aria-hidden="true">Ⅱ</span>
+      </button>`}
     </div>
   </header>
   <div class="workspace inspection-workspace">${traveler(vm)}<div class="bench">${counter(vm)}</div></div>
   ${reasonDialog(vm.reason)}`);
+}
+
+export function pauseMenu(ranked: boolean, paused: boolean, busy: boolean, message: string) {
+  const closeLabel = paused ? 'Continuar turno' : 'Fechar menu de pausa';
+  return `<dialog class="pause-panel" id="pause-menu" aria-labelledby="pause-title">
+    <header class="pause-heading">
+      <h2 id="pause-title">Pausa</h2>
+      <button type="button" class="pause-close" data-action="unpause" aria-label="${closeLabel}" ${busy ? 'disabled' : ''}>×</button>
+    </header>
+    <p class="pause-status" role="status">${escape(message || (busy ? 'Sincronizando partida…' : paused ? 'O cronômetro está pausado.' : 'O cronômetro segue em andamento.'))}</p>
+    <div class="pause-options">
+      ${[
+        ['unpause', '↶', 'Continuar'],
+        ['restart-shift', '↻', ranked ? 'Nova partida' : 'Reiniciar'],
+        ['save-exit', '⇥', 'Salvar e sair'],
+      ].map(([action, icon, label]) => `<button type="button" data-action="${action}" ${busy || (action === 'save-exit' && !paused) ? 'disabled' : ''}>
+        <span class="pause-orb" aria-hidden="true">${icon}</span><span>${label}</span>
+      </button>`).join('')}
+    </div>
+    <footer class="pause-links">
+      ${!paused && !busy ? button('Tentar pausar', 'pause', 'text-button') : ''}
+      ${ranked && message && !busy ? button('Sincronizar', 'sync-ranked', 'text-button') : ''}
+      ${!busy ? button('Encerrar turno', 'close-shift', 'text-button') : ''}
+    </footer>
+  </dialog>`;
 }
 
 export function report(shift: Shift, total: number, ranked?: RankingEntry & { canContinue: boolean; local?: boolean; pending?: boolean }) {

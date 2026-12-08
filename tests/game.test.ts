@@ -193,3 +193,19 @@ test('expiry is inclusive and saved shifts keep their deadlines and document loc
   assert.equal(writeSave(storage, save), true);
   assert.deepEqual(readSave(storage), save);
 });
+
+test('a saved paused turn keeps its inspection and rejects decisions until resumed', () => {
+  const career = initialCareer();
+  const shift = createShift('campaign', 0, 1, 600, career, 1000);
+  shift.pausedAt = 3000;
+  shift.slots = ['passport', 'visa'];
+  shift.inspection = { armed: 'allow', stamped: 'allow', reason: '' };
+  let value = '';
+  const storage = { getItem: () => value, setItem: (_key: string, serialized: string) => { value = serialized; } } as Storage;
+  assert.equal(writeSave(storage, { version: 1, career, shift }), true);
+  const restored = readSave(storage).shift!;
+  assert.deepEqual(restored, shift);
+  assert.equal(recordDecision(restored, queueForShift(restored), 'allow', '', 800_000), undefined);
+  assert.equal(restored.end, null);
+  assert.deepEqual(restored.decisions, []);
+});
