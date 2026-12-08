@@ -58,7 +58,7 @@ function browserStorage(): Storage | undefined {
 const storage = browserStorage();
 const localSave = readSave(storage);
 let save = localSave;
-let screen: Screen = save.shift ? (save.shift.end ? 'report' : 'desk') : 'home';
+let screen: Screen = 'home';
 let queue: Case[] = save.shift ? queueForShift(save.shift) : [];
 let pending: { mode: Mode; index: number; career: Career; seed: number } | null = null;
 let reference: Reference = 'rules';
@@ -309,6 +309,7 @@ function afterFinish(shift: Shift) {
   }
   store();
   if (screen === 'desk') navigate('report');
+  else if (screen === 'home' || screen === 'levels') paint();
 }
 
 function checkTime() {
@@ -551,8 +552,9 @@ function perform(action: string) {
       break;
     }
     case 'infinite':
-      if (shift?.mode === 'infinite') navigate(shift.end ? 'report' : 'desk');
-      else prepare('infinite', 0, initialCareer());
+      if (shift?.mode !== 'infinite') prepare('infinite', 0, initialCareer());
+      else if (shift.end) perform('next');
+      else navigate('desk');
       break;
     case 'resume':
       if (shift) navigate(shift.end ? 'report' : 'desk');

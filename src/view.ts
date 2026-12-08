@@ -70,11 +70,11 @@ export function levels(career: Career, shift: Shift | null) {
       ${robot()}<h2>Turno de treinamento</h2><p>Dois atendimentos guiados, sem cronômetro</p>
       ${button('Iniciar tutorial', 'training', 'primary')}
     </article>${missions.map((mission, i) => {
-      const ongoing = shift?.mode === 'campaign' && shift.index === i;
+      const ongoing = shift?.mode === 'campaign' && shift.index === i && !shift.end;
       const finished = i < career.next;
       return `<article class="level-card"><img src="${art(mission.artwork)}" alt="" width="260" height="260">
         <h2>${mission.title}</h2><p>${mission.description}</p>
-        ${ongoing ? button(shift.end ? 'Ver relatório' : 'Retomar', 'resume', 'primary') : ''}
+        ${ongoing ? button('Retomar', 'resume', 'primary') : ''}
         ${finished ? '<p class="completed">✓ Concluído</p>' : ''}
         ${!ongoing && i === career.next ? button('Iniciar', `mission-${i}`, 'primary') : ''}
         ${!ongoing && i > career.next ? '<p>Bloqueado</p>' : ''}
