@@ -6,7 +6,7 @@ import { avatarLabels, avatarOptions, parseRankingAvatar, rankingPortraits, type
 import { speedDuration } from './ranked-batch.ts';
 import type { RankingEntry, RankingMode, RankingProfile } from './ranking-types.ts';
 
-export type Screen = 'home' | 'levels' | 'briefing' | 'desk' | 'report' | 'ranking';
+export type Screen = 'home' | 'levels' | 'briefing' | 'desk' | 'report' | 'ranking' | 'training';
 export type Reference = 'rules' | 'notes';
 
 export interface Evidence {
@@ -29,6 +29,7 @@ export interface DeskView {
   stamped: Verdict | null;
   reason: Reason | '';
   last: Decision | null;
+  training?: boolean;
 }
 
 export const escape = (value: string) => value.replace(/[&<>"']/g, char =>
@@ -56,7 +57,7 @@ export function home(shift: Shift | null, showRanking: boolean) {
       <button class="home-mode" data-action="infinite"><span><strong>Modo Infinito</strong><small>Novas filas a cada dia</small></span><span aria-hidden="true">→</span></button>
       <div class="home-links">
         ${showRanking ? button('Ranking global', 'ranking', 'text-button') : ''}
-        ${button('Manual', 'help', 'text-button')}
+        ${button('Tutorial', 'training', 'text-button')}
       </div>
     </nav>
   </section><div class="title-cabin" aria-hidden="true"><img src="${art('cabine')}" alt="" width="1254" height="1254" fetchpriority="high"></div>`);
@@ -65,7 +66,10 @@ export function home(shift: Shift | null, showRanking: boolean) {
 export function levels(career: Career, shift: Shift | null) {
   return main('level-map scene-page', `${back('home')}<h1>Escolha seu turno</h1>
     <p class="campaign-ledger">Caixa: <strong>${career.credits} cr</strong> · Confiança: <strong>${career.trust}/5</strong></p>
-    <div class="level-grid">${missions.map((mission, i) => {
+    <div class="level-grid"><article class="level-card">
+      ${robot()}<h2>Turno de treinamento</h2><p>Dois atendimentos guiados, sem cronômetro</p>
+      ${button('Iniciar tutorial', 'training', 'primary')}
+    </article>${missions.map((mission, i) => {
       const ongoing = shift?.mode === 'campaign' && shift.index === i;
       const finished = i < career.next;
       return `<article class="level-card"><img src="${art(mission.artwork)}" alt="" width="260" height="260">
@@ -277,17 +281,17 @@ function reasonDialog(reason: Reason | '') {
 
 export function desk(vm: DeskView) {
   const { shift, total } = vm;
-  const title = shift.speedTrial ? 'Desafio 3 min'
+  const title = vm.training ? 'Turno de treinamento' : shift.speedTrial ? 'Desafio 3 min'
     : shift.mode === 'campaign' ? missions[shift.index].title : `Modo Infinito · Dia ${shift.index + 1}`;
   return main('desk', `<header class="desk-heading"><h1>${title}</h1>
     <p class="shift-progress">${shift.continuous ? `Atendimento ${shift.decisions.length + 1}` : `${shift.decisions.length + 1} / ${total} viajantes`}</p>
     <div class="shift-ledger">${shift.speedTrial ? `<span>Atendidos <b>${shift.decisions.length}</b></span>`
       : `<span>Caixa <b>${shift.credits} cr</b></span><span>Confiança <b>${shift.trust}/5</b></span>`}</div>
-    <div class="desk-controls"><time id="clock" role="timer" aria-label="Tempo restante"></time>
+    <div class="desk-controls">${vm.training ? '<span>Sem cronômetro</span>' : `<time id="clock" role="timer" aria-label="Tempo restante"></time>
       <details class="shift-menu" id="shift-menu"><summary>Turno</summary><div class="shift-options">
-        ${button('Manual', 'help', 'text-button')}${button('Voltar ao menu', 'home', 'text-button')}
+        ${button('Tutorial', 'training', 'text-button')}${button('Voltar ao menu', 'home', 'text-button')}
         ${button('Encerrar turno', 'close-shift', 'text-button')}
-      </div></details>
+      </div></details>`}
     </div>
   </header>
   <div class="workspace inspection-workspace">${traveler(vm)}<div class="bench">${counter(vm)}</div></div>
@@ -479,15 +483,3 @@ export function rankingAvatarOptions(avatar: RankingAvatar, category: keyof Rank
         `<span class="avatar-thumbnail avatar-thumbnail-${category}">${avatarLayer(id, category, true)}</span>`}
   </button>`).join('');
 }
-
-export const manual = () => `<dialog id="ajuda" aria-labelledby="manual-title">
-  <form method="dialog" class="dialog-heading"><h2 id="manual-title">Manual do fiscal</h2><button class="secondary">Fechar</button></form>
-  <ol class="manual-steps">
-    <li>Abra os papéis pela bandeja ou arraste-os para um dos dois espaços. Use ↙ para recolher um papel.</li>
-    <li>Clique em dois campos para comparar. Cruze a validade com a data do regulamento, a foto com o botão “Comparar rosto” ou o destino com a declaração do viajante.</li>
-    <li>Pergunte por outros papéis se faltar algo. A resposta pode trazer um documento novo para a bandeja.</li>
-    <li>Arraste o carimbo até a área marcada no passaporte. Para recusar, escolha primeiro um motivo na janela. Depois, devolva os papéis. Pelo teclado, selecione o carimbo e pressione Enter na área marcada.</li>
-  </ol>
-  <p>Uma decisão correta rende 5 créditos. Erros custam créditos e confiança. A licença é suspensa se a confiança zerar ou o caixa ficar negativo.</p>
-  <p>Cada turno tem uma taxa de 4 créditos e uma cobrança de 2 por viajante não atendido. O relógio continua correndo ao sair do balcão.</p>
-</dialog>`;

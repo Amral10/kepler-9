@@ -1,8 +1,10 @@
 import './style.css';
+import { animateDeskArrival, animateDeskDeparture, canAnimateDesk } from './desk-motion.ts';
+import { mountTraining } from './training.ts';
 import { infiniteGeneration, missions, reasons, type Case, type DocumentKind, type Reason } from './cases.ts';
 import { approvedShift, availablePapers, compareFields, createShift, extendQueue, finishShift, initialCareer, nextCareer,
   queueForShift, readSave, recordDecision, rulesForShift, writeSave, type Career, type Decision, type Mode, type Shift, type Slot, type Verdict } from './game.ts';
-import { briefing, desk, escape, home, levels, manual, rankingAvatarCount, rankingAvatarDescription,
+import { briefing, desk, escape, home, levels, rankingAvatarCount, rankingAvatarDescription,
   rankingAvatarOptions, rankingPortrait, rankingView, report, timeLabel, type Evidence, type Reference, type Screen } from './view.ts';
 
 import { avatarLabels, avatarOptions, defaultRankingAvatar, parseRankingAvatar, randomRankingAvatar, type RankingAvatar } from './ranking-avatar.ts';
@@ -17,6 +19,7 @@ const confirmationTitle = document.querySelector('#confirmation-title')!;
 const confirmationMessage = document.querySelector('#confirmation-message')!;
 const confirmationAccept = document.querySelector<HTMLButtonElement>('#confirmation-accept')!;
 let confirmAction: (() => void) | null = null;
+let unmountTraining: (() => void) | undefined;
 
 function askConfirmation(title: string, message: string, label: string, action: () => void) {
   if (confirmation.open) return;
@@ -337,6 +340,7 @@ function checkTime() {
 }
 
 function paint(focus?: string) {
+  if (screen === 'training') return;
   if (stampDrag?.preview) clearStampDrag();
   const active = document.activeElement as HTMLElement | null;
   const dataset = active && app.contains(active) ? Object.entries(active.dataset).find(([key]) =>
@@ -371,7 +375,7 @@ function paint(focus?: string) {
       ? 'Tentar enviar de novo' : 'Sincronizar'}</button>` : '';
     content = content.replace('</main>', `<p class="ranking-notice" role="status">${escape(rankingMessage || 'Conectando ao ranking…')} ${retry}</p></main>`);
   }
-  app.innerHTML = content + manual() + (storageAvailable ? '' : '<p class="storage-notice" role="status">O navegador está bloqueando o salvamento deste turno.</p>');
+  app.innerHTML = content + (storageAvailable ? '' : '<p class="storage-notice" role="status">O navegador está bloqueando o salvamento deste turno.</p>');
   const menu = app.querySelector<HTMLDetailsElement>('#shift-menu');
   if (menu && previousMenu && !focus) menu.open = true;
   const avatarViewport = app.querySelector('.avatar-scroll');
@@ -383,6 +387,8 @@ function paint(focus?: string) {
 }
 
 function navigate(next: Screen) {
+  unmountTraining?.();
+  unmountTraining = undefined;
   dismissConfirmation();
   clearStampDrag();
   screen = next;
@@ -469,6 +475,28 @@ function applyStamp(verdict: Verdict) {
   paint('[data-action="submit-verdict"]');
 }
 
+async function advanceDesk(decision: Decision, shift: Shift) {
+  extendQueue(shift, queue);
+  last = decision;
+  clearInspection();
+  if (isRanked()) persistRankedDraft();
+  else store();
+
+  const outgoing = app.querySelector<HTMLElement>('.inspection-workspace');
+  const animate = outgoing && canAnimateDesk(outgoing);
+  if (animate) {
+    clearPaperDrag();
+    clearStampDrag();
+    outgoing.inert = true;
+    await animateDeskDeparture(outgoing);
+    if (!outgoing.isConnected) return;
+  }
+
+  paint('#conteudo');
+  window.scrollTo(0, 0);
+  if (animate) animateDeskArrival(app);
+}
+
 function perform(action: string) {
   const shift = save.shift;
   if (action.startsWith('mission-')) {
@@ -513,9 +541,15 @@ function perform(action: string) {
     case 'levels':
       navigate('levels');
       break;
-    case 'help':
-      app.querySelector<HTMLDialogElement>('#ajuda')?.showModal();
+    case 'training': {
+      const origin = screen;
+      navigate('training');
+      unmountTraining = mountTraining(app, completed => {
+        if (origin === 'desk') navigate(save.shift?.end ? 'report' : 'desk');
+        else navigate(completed || origin === 'levels' ? 'levels' : 'home');
+      }, origin === 'desk' ? 'Voltar ao turno' : 'Ver campanha', origin === 'desk');
       break;
+    }
     case 'infinite':
       if (shift?.mode === 'infinite') navigate(shift.end ? 'report' : 'desk');
       else prepare('infinite', 0, initialCareer());
@@ -582,27 +616,13 @@ function perform(action: string) {
         const decision = recordDecision(shift, queue, input.verdict, input.reason, at);
         if (decision) rankedDraft.days.at(-1)!.decisions.push(input);
         if (shift.end) finishLocalRankedDay(shift, decision ? 'suspended' : 'time');
-        else if (decision) {
-          extendQueue(shift, queue);
-          last = decision;
-          clearInspection();
-          persistRankedDraft();
-          paint('#conteudo');
-          window.scrollTo(0, 0);
-        }
+        else if (decision) void advanceDesk(decision, shift);
         return;
       }
       const decision = recordDecision(shift, queue, stamped, reason, Date.now());
       if (shift.end) {
         afterFinish(shift);
-      } else if (decision) {
-        extendQueue(shift, queue);
-        last = decision;
-        clearInspection();
-        store();
-        paint('#conteudo');
-        window.scrollTo(0, 0);
-      }
+      } else if (decision) void advanceDesk(decision, shift);
       break;
     }
     case 'close-shift':
