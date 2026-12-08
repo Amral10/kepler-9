@@ -140,7 +140,13 @@ details > p, details > ul { margin-top: .55rem; }
 .home-mode > span:last-child { color: var(--mint); font-size: 1.3rem; }
 .home-mode:hover { background: #34416b; }
 .home-links { display: flex; flex-wrap: wrap; }
-.home-links button { padding-inline: .6rem; }
+.home-links .text-button { padding-inline: .6rem; }
+.home-links a, .feedback-back {
+  display: inline-flex;
+  align-items: center;
+  font: 800 1rem/1.25 var(--title);
+}
+.home-links a:hover, .feedback-back:hover { text-decoration-thickness: 3px; }
 .title-cabin {
   overflow: hidden;
   width: min(100%, 39rem);
@@ -163,6 +169,38 @@ details > p, details > ul { margin-top: .55rem; }
   padding: clamp(1rem, 4vw, 3.5rem);
   background: var(--space) url('/arte/orbita.webp') center / cover fixed;
 }
+.feedback-page { background-image: linear-gradient(#10162dda, #171f3be8), url('/arte/orbita.webp'); }
+.feedback-panel {
+  width: min(100%, 38rem);
+  margin: .9rem auto 0;
+  padding: clamp(1.1rem, 4vw, 2.25rem);
+  border: 1px solid var(--frame);
+  border-top: 4px solid var(--mint);
+  border-radius: 1rem;
+  background: var(--screen);
+  box-shadow: 0 6px 0 var(--ink);
+}
+.feedback-panel h1 { margin-bottom: .45rem; }
+.feedback-panel form, .feedback-offline { margin-top: 1.35rem; }
+.feedback-fields { display: grid; gap: 1rem; min-inline-size: 0; margin: 0; border: 0; padding: 0; }
+.feedback-fields label { display: block; font-weight: 750; }
+.feedback-fields small { color: var(--muted); font-weight: 500; }
+.feedback-fields :is(input, select, textarea) {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: .3rem;
+  border: 1px solid var(--frame);
+  border-radius: .5rem;
+  padding: .65rem .75rem;
+  color: var(--cream);
+  background: var(--ink);
+  font: inherit;
+  font-weight: 500;
+}
+.feedback-fields textarea { resize: vertical; }
+.feedback-fields button { justify-self: start; }
+#feedback-status:not(:empty) { margin-top: 1rem; }
 .back { justify-self: start; align-self: start; }
 .level-map h1 { margin: clamp(.8rem, 3vh, 2rem) 0; }
 .level-grid {

@@ -60,3 +60,7 @@ A aba **Desafio 3 min** tem uma fila contínua e uma classificação própria. C
 No banco Neon de teste, execute `server/ranking.sql`. Na raiz do projeto, use `.env.example` como modelo para criar o arquivo `.env` e preencha `DATABASE_URL` com a URL do banco. O Git ignora o `.env` e a API lê a variável no servidor. Execute `npm run dev` e abra `http://127.0.0.1:5175`. O Vite serve o jogo e a rota `/api/ranking` no mesmo endereço. Reinicie o servidor ao alterar o `.env`. `npm test` confere as regras do jogo com dados locais.
 
 A função cria a sessão e registra o início da partida. No envio final, o servidor recria as filas, confere a ordem e os horários informados pelo navegador e recalcula a pontuação aplicando as regras do jogo. A revisão da sessão impede que uma repetição do envio some pontos duas vezes. Altere `rankingSeason` em `server/ranking-game.ts` ao publicar uma mudança de regras que torne os resultados incomparáveis.
+
+## Feedback dos jogadores
+
+O link **Feedback** na tela inicial abre o formulário de relatos e sugestões. A rota `/api/feedback` grava as mensagens no Neon usando a mesma `DATABASE_URL` do ranking. Execute [server/feedback.sql](server/feedback.sql) no SQL Editor do Neon em cada ambiente. Leia os relatos na tabela `player_feedback`, ordenando por `created_at` decrescente. O e-mail, quando preenchido, fica disponível na tabela para retorno.

@@ -1,4 +1,5 @@
 import './style.css';
+import { mountFeedback } from './feedback.ts';
 import { animateDeskArrival, animateDeskDeparture, canAnimateDesk } from './desk-motion.ts';
 import { mountTraining } from './training.ts';
 import { infiniteGeneration, missions, reasons, type Case, type DocumentKind, type Reason } from './cases.ts';
@@ -59,7 +60,7 @@ function browserStorage(): Storage | undefined {
 const storage = browserStorage();
 const localSave = readSave(storage);
 let save = localSave;
-let screen: Screen = 'home';
+let screen: Screen = new URLSearchParams(location.search).get('pagina') === 'feedback' ? 'feedback' : 'home';
 let queue: Case[] = save.shift ? queueForShift(save.shift) : [];
 let pending: { mode: Mode; index: number; career: Career; seed: number } | null = null;
 let reference: Reference = 'rules';
@@ -359,6 +360,10 @@ function checkTime() {
 
 function paint(focus?: string) {
   if (screen === 'training') return;
+  if (screen === 'feedback') {
+    if (!app.querySelector('.feedback-page')) mountFeedback(app);
+    return;
+  }
   if (stampDrag?.preview) clearStampDrag();
   const active = document.activeElement as HTMLElement | null;
   const dataset = active && app.contains(active) ? Object.entries(active.dataset).find(([key]) =>

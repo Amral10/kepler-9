@@ -6,7 +6,7 @@ import { avatarLabels, avatarOptions, parseRankingAvatar, rankingPortraits, type
 import { speedDuration } from './ranked-batch.ts';
 import type { RankingEntry, RankingMode, RankingProfile } from './ranking-types.ts';
 
-export type Screen = 'home' | 'levels' | 'briefing' | 'desk' | 'report' | 'ranking' | 'training';
+export type Screen = 'home' | 'levels' | 'briefing' | 'desk' | 'report' | 'ranking' | 'training' | 'feedback';
 export type Reference = 'rules' | 'notes';
 
 export interface Evidence {
@@ -58,6 +58,7 @@ export function home(shift: Shift | null, showRanking: boolean) {
       <div class="home-links">
         ${showRanking ? button('Ranking global', 'ranking', 'text-button') : ''}
         ${button('Tutorial', 'training', 'text-button')}
+        <a class="text-button" href="?pagina=feedback">Feedback</a>
       </div>
     </nav>
   </section><div class="title-cabin" aria-hidden="true"><img src="${art('cabine')}" alt="" width="1254" height="1254" fetchpriority="high"></div>`);

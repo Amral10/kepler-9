@@ -4,15 +4,23 @@ import { defineConfig, loadEnv } from 'vite';
 export default defineConfig({
   base: './',
   plugins: [{
-    name: 'ranking-local',
+    name: 'game-api-local',
     apply: 'serve',
     async configureServer(server) {
       const { mode, envDir } = server.config;
       const { DATABASE_URL } = loadEnv(mode, envDir, 'DATABASE_URL');
-      const { handleRanking } = await import('./api/ranking.ts');
+      const [{ handleRanking }, { handleFeedback }] = await Promise.all([
+        import('./api/ranking.ts'), import('./api/feedback.ts'),
+      ]);
+      const routes = new Map([
+        ['/api/ranking', (request: Request) => handleRanking(request, DATABASE_URL, true)],
+        ['/api/feedback', (request: Request) => handleFeedback(request, DATABASE_URL)],
+      ]);
 
       server.middlewares.use((incoming, outgoing, next) => {
-        if (incoming.url?.split('?')[0] !== '/api/ranking') return next();
+        const url = new URL(incoming.url ?? '/', 'http://localhost');
+        const handle = routes.get(url.pathname);
+        if (!handle) return next();
 
         const headers = new Headers();
         for (const [name, value] of Object.entries(incoming.headers)) {
@@ -24,8 +32,8 @@ export default defineConfig({
           init.duplex = 'half';
         }
 
-        const request = new Request(new URL(incoming.url, 'http://localhost'), init);
-        void handleRanking(request, DATABASE_URL, true).then(async response => {
+        const request = new Request(url, init);
+        void handle(request).then(async response => {
           const body = Buffer.from(await response.arrayBuffer());
           outgoing.writeHead(response.status, Object.fromEntries(response.headers));
           outgoing.end(body);
