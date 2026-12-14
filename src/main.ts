@@ -1,4 +1,5 @@
 import './style.css';
+import { AudioController, sceneForScreen } from './audio.ts';
 import { mountFeedback } from './feedback.ts';
 import { mountFeedbackInbox } from './feedback-inbox.ts';
 import { animateDeskArrival, animateDeskDeparture, canAnimateDesk } from './desk-motion.ts';
@@ -59,6 +60,7 @@ function browserStorage(): Storage | undefined {
 }
 
 const storage = browserStorage();
+const audio = new AudioController(storage);
 const localSave = readSave(storage);
 let save = localSave;
 let screen: Screen = new URLSearchParams(location.search).get('pagina') === 'feedback' ? 'feedback' : 'home';
@@ -360,6 +362,7 @@ function checkTime() {
 }
 
 function paint(focus?: string) {
+  audio.setScene(sceneForScreen(screen, pauseMenuOpen));
   if (screen === 'training') return;
   if (screen === 'feedback') {
     if (!app.querySelector('.feedback-page')) mountFeedback(app);
@@ -376,7 +379,7 @@ function paint(focus?: string) {
   const { shift, career } = save;
   const candidate = currentCase();
   let content = '';
-  if (screen === 'home') content = home(shift, rankingAvailable);
+  if (screen === 'home') content = home(shift, rankingAvailable, audio.preferences);
   if (screen === 'ranking') content = rankingView({
     mode: rankingMode, canResumeTrial: !!rankedSession && !rankedSession.run.shift?.end,
     entries: rankingEntries, hasSession: !!rankedToken, online: rankingOnline, profileLoaded: !!rankedSession,
@@ -392,7 +395,7 @@ function paint(focus?: string) {
   if (screen === 'desk' && shift && !shift.end && (pauseMenuOpen || shift.pausedAt !== undefined)) {
     const pauseMessage = rankingMessage || (shift.pausedAt !== undefined && !storageAvailable
       ? 'Turno pausado. O navegador bloqueou o salvamento. Mantenha esta aba aberta para preservar o progresso.' : '');
-    content += pauseMenu(isRanked(), shift.pausedAt !== undefined, rankingBusy, pauseMessage);
+    content += pauseMenu(isRanked(), shift.pausedAt !== undefined, rankingBusy, pauseMessage, audio.preferences);
   }
   if (screen === 'report' && shift) content = report(shift, queue.length, isRanked() && rankedSession
     ? { ...(rankedLocalRun ?? rankedSession.run),
@@ -421,12 +424,21 @@ function paint(focus?: string) {
 }
 
 function navigate(next: Screen) {
+  const previous = screen;
   unmountTraining?.();
   unmountTraining = undefined;
   dismissConfirmation();
   clearStampDrag();
   pauseMenuOpen = false;
   screen = next;
+  audio.setScene(sceneForScreen(screen));
+  if (next === 'desk' && previous !== 'desk') audio.play('game-start');
+  if (next === 'report' && previous !== 'report' && save.shift) {
+    const shift = save.shift;
+    const successful = shift.end !== 'suspended' &&
+      (shift.speedTrial || shift.mode === 'infinite' || approvedShift(shift, queue.length));
+    audio.play(successful ? 'report-win' : 'report-loss');
+  }
   paint('#conteudo');
   window.scrollTo(0, 0);
 }
@@ -505,12 +517,14 @@ function applyStamp(verdict: Verdict) {
     arm(verdict);
     return;
   }
+  audio.play(verdict === 'allow' ? 'stamp-allow' : 'stamp-deny');
   armed = stamped = verdict;
   if (verdict === 'allow') reason = '';
   paint('[data-action="submit-verdict"]');
 }
 
 async function advanceDesk(decision: Decision, shift: Shift) {
+  audio.play(decision.correct ? 'decision-correct' : 'decision-error');
   extendQueue(shift, queue);
   delete shift.inspection;
   if (rankedDraft && isRanked()) delete rankedDraft.pausedDesk;
@@ -532,6 +546,7 @@ async function advanceDesk(decision: Decision, shift: Shift) {
   paint('#conteudo');
   window.scrollTo(0, 0);
   if (animate) animateDeskArrival(app);
+  audio.play('traveler-arrival', 0.94 + (shift.decisions.length % 4) * 0.04);
 }
 
 function changeRankedPause(action: 'pause' | 'resume') {
@@ -677,7 +692,7 @@ function perform(action: string) {
       unmountTraining = mountTraining(app, completed => {
         if (origin === 'desk') navigate(save.shift?.end ? 'report' : 'desk');
         else navigate(completed || origin === 'levels' ? 'levels' : 'home');
-      }, origin === 'desk' ? 'Voltar ao turno' : 'Ver campanha', origin === 'desk' && shift?.pausedAt === undefined);
+      }, origin === 'desk' ? 'Voltar ao turno' : 'Ver campanha', origin === 'desk' && shift?.pausedAt === undefined, audio);
       break;
     }
     case 'infinite':
@@ -721,6 +736,7 @@ function perform(action: string) {
     }
     case 'question':
       if (!shift || shift.end || stamped) return;
+      audio.play('paper-request');
       shift.questioned = true;
       store();
       paint();
@@ -838,6 +854,10 @@ function selectAvatarCategory(category: keyof RankingAvatar) {
 app.addEventListener('click', event => {
   const control = (event.target as HTMLElement).closest<HTMLButtonElement>('button');
   if (!control || control.disabled || rankingBusy) return;
+  if (event.isTrusted) void audio.unlock();
+  if (event.isTrusted && !['submit-verdict', 'apply-stamp', 'question', 'begin', 'resume'].includes(control.dataset.action ?? '')) {
+    audio.play(control.matches('[data-open], [data-return]') ? 'paper' : 'ui-click');
+  }
   const { action, avatarCategory, avatarPiece, open, stamp, reason: choice, evidence, reference: destination, return: paper } = control.dataset;
   if (action === 'apply-stamp') {
     if (event.detail === 0 && armed) applyStamp(armed);
@@ -894,6 +914,15 @@ app.addEventListener('submit', event => {
 
 app.addEventListener('change', event => {
   const control = event.target as HTMLSelectElement;
+  const input = event.target as HTMLInputElement;
+  const setting = input.dataset.audioSetting;
+  if (setting === 'muted') audio.update({ muted: input.checked });
+  else if (setting === 'musicEnabled') audio.update({ musicEnabled: input.checked });
+  else if (setting === 'sfxEnabled') audio.update({ sfxEnabled: input.checked });
+  else if (setting === 'musicVolume' || setting === 'sfxVolume') {
+    audio.update({ [setting]: input.valueAsNumber / 100 });
+  }
+  if (setting && event.isTrusted) void audio.unlock();
   if (control.id === 'note-case') {
     noteCaseId = control.value;
     paint();
@@ -902,6 +931,14 @@ app.addEventListener('change', event => {
 
 app.addEventListener('input', event => {
   const input = event.target as HTMLTextAreaElement;
+  const range = event.target as HTMLInputElement;
+  const setting = range.dataset.audioSetting;
+  if (setting === 'musicVolume' || setting === 'sfxVolume') {
+    audio.update({ [setting]: range.valueAsNumber / 100 });
+    const output = range.closest('label')?.querySelector('output');
+    if (output) output.value = `${range.value}%`;
+    return;
+  }
   if (input.id === 'ranked-nickname') {
     rankingNickname = input.value;
     rankingProfileDirty = true;
@@ -964,6 +1001,7 @@ function clearStampDrag() {
 }
 
 app.addEventListener('pointerdown', event => {
+  if (event.isTrusted) void audio.unlock();
   const control = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-stamp]');
   if (event.button !== 0 || !event.isPrimary || rankingBusy || !control || control.disabled) return;
   stampDrag = { pointer: event.pointerId, verdict: control.dataset.stamp as Verdict, x: event.clientX, y: event.clientY, preview: null };

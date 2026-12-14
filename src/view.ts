@@ -5,6 +5,7 @@ import { approvedShift, availablePapers, rulesForShift, type Career, type Decisi
 import { avatarLabels, avatarOptions, parseRankingAvatar, rankingPortraits, type RankingAvatar } from './ranking-avatar.ts';
 import { speedDuration } from './ranked-batch.ts';
 import type { RankingEntry, RankingMode, RankingProfile } from './ranking-types.ts';
+import { defaultAudioSettings, type AudioSettings } from './audio.ts';
 
 export type Screen = 'home' | 'levels' | 'briefing' | 'desk' | 'report' | 'ranking' | 'training' | 'feedback';
 export type Reference = 'rules' | 'notes';
@@ -45,7 +46,25 @@ const back = (action: string) => button('← Voltar', action, 'secondary back');
 export const timeLabel = (seconds: number) =>
   `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 
-export function home(shift: Shift | null, showRanking: boolean) {
+function audioControls(settings: AudioSettings, className = '') {
+  const musicVolume = Math.round(settings.musicVolume * 100);
+  const sfxVolume = Math.round(settings.sfxVolume * 100);
+  return `<details class="audio-settings${className ? ` ${className}` : ''}">
+    <summary>Som e música</summary>
+    <div class="audio-settings-controls">
+      <label class="audio-toggle"><span>Silenciar tudo</span><input type="checkbox" data-audio-setting="muted"${settings.muted ? ' checked' : ''}></label>
+      <label class="audio-toggle"><span>Efeitos sonoros</span><input type="checkbox" data-audio-setting="sfxEnabled"${settings.sfxEnabled ? ' checked' : ''}></label>
+      <label class="audio-toggle"><span>Música ambiente</span><input type="checkbox" data-audio-setting="musicEnabled"${settings.musicEnabled ? ' checked' : ''}></label>
+      <label class="audio-slider"><span>Volume dos efeitos <output data-audio-value="sfxVolume">${sfxVolume}%</output></span>
+        <input type="range" min="0" max="100" step="5" value="${sfxVolume}" data-audio-setting="sfxVolume" aria-label="Volume dos efeitos sonoros"></label>
+      <label class="audio-slider"><span>Volume da música <output data-audio-value="musicVolume">${musicVolume}%</output></span>
+        <input type="range" min="0" max="100" step="5" value="${musicVolume}" data-audio-setting="musicVolume" aria-label="Volume da música ambiente"></label>
+      <p class="audio-autoplay-note">O áudio começa após sua primeira interação.</p>
+    </div>
+  </details>`;
+}
+
+export function home(shift: Shift | null, showRanking: boolean, audio: AudioSettings = defaultAudioSettings) {
   return main('home', `<section class="title-menu" aria-labelledby="game-title">
     <div class="brand">
       <span class="brand-orbit" aria-hidden="true"></span>
@@ -60,6 +79,7 @@ export function home(shift: Shift | null, showRanking: boolean) {
         ${button('Tutorial', 'training', 'text-button')}
         <a class="text-button" href="?pagina=feedback">Feedback</a>
       </div>
+      ${audioControls(audio)}
     </nav>
   </section><div class="title-cabin" aria-hidden="true"><img src="${art('cabine')}" alt="" width="1254" height="1254" fetchpriority="high"></div>`);
 }
@@ -298,7 +318,7 @@ export function desk(vm: DeskView) {
   ${reasonDialog(vm.reason)}`);
 }
 
-export function pauseMenu(ranked: boolean, paused: boolean, busy: boolean, message: string) {
+export function pauseMenu(ranked: boolean, paused: boolean, busy: boolean, message: string, audio: AudioSettings = defaultAudioSettings) {
   const closeLabel = paused ? 'Continuar turno' : 'Fechar menu de pausa';
   return `<dialog class="pause-panel" id="pause-menu" aria-labelledby="pause-title">
     <header class="pause-heading">
@@ -315,6 +335,7 @@ export function pauseMenu(ranked: boolean, paused: boolean, busy: boolean, messa
         <span class="pause-orb" aria-hidden="true">${icon}</span><span>${label}</span>
       </button>`).join('')}
     </div>
+    ${audioControls(audio, 'pause-audio-settings')}
     <footer class="pause-links">
       ${!paused && !busy ? button('Tentar pausar', 'pause', 'text-button') : ''}
       ${ranked && message && !busy ? button('Sincronizar', 'sync-ranked', 'text-button') : ''}

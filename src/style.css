@@ -147,6 +147,34 @@ details > p, details > ul { margin-top: .55rem; }
   font: 800 1rem/1.25 var(--title);
 }
 .home-links a:hover, .feedback-back:hover { text-decoration-thickness: 3px; }
+.audio-settings {
+  width: min(100%, 22rem);
+  color: var(--cream);
+  background: #1b2544e8;
+  border: 1px solid #6f83b4;
+  border-radius: .7rem;
+  text-align: start;
+}
+.audio-settings > summary {
+  min-height: 44px;
+  padding: .65rem .85rem;
+  color: var(--mint);
+  font: 800 .95rem/1.35 var(--title);
+}
+.audio-settings[open] > summary { border-bottom: 1px solid #6f83b4; }
+.audio-settings-controls { display: grid; gap: .55rem; padding: .75rem; }
+.audio-toggle, .audio-slider > span {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .8rem;
+  font-size: .82rem;
+}
+.audio-toggle input { width: 1.15rem; height: 1.15rem; accent-color: var(--mint); }
+.audio-slider { display: grid; gap: .15rem; }
+.audio-slider output { color: var(--mint); font-variant-numeric: tabular-nums; }
+.audio-slider input { width: 100%; accent-color: var(--amber); }
+.audio-autoplay-note { color: var(--muted); font-size: .72rem; }
 .title-cabin {
   overflow: hidden;
   width: min(100%, 39rem);
@@ -1373,6 +1401,7 @@ dialog::backdrop { background: #10162dd9; }
   font-size: .83rem;
 }
 .pause-options button:hover:enabled { border-color: #6f83b4; background: #354876; }
+.pause-audio-settings { width: 100%; margin-top: .65rem; }
 .pause-orb {
   display: grid;
   place-items: center;
