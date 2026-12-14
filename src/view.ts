@@ -46,11 +46,11 @@ const back = (action: string) => button('← Voltar', action, 'secondary back');
 export const timeLabel = (seconds: number) =>
   `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 
-function audioControls(settings: AudioSettings, className = '') {
+function audioControls(settings: AudioSettings) {
   const musicVolume = Math.round(settings.musicVolume * 100);
   const sfxVolume = Math.round(settings.sfxVolume * 100);
-  return `<details class="audio-settings${className ? ` ${className}` : ''}">
-    <summary>Som e música</summary>
+  return `<div class="audio-menu-panel" role="group" aria-label="Configurações de som">
+    <h2 class="audio-menu-title">Som</h2>
     <div class="audio-settings-controls">
       <label class="audio-toggle"><span>Silenciar tudo</span><input type="checkbox" data-audio-setting="muted"${settings.muted ? ' checked' : ''}></label>
       <label class="audio-toggle"><span>Efeitos sonoros</span><input type="checkbox" data-audio-setting="sfxEnabled"${settings.sfxEnabled ? ' checked' : ''}></label>
@@ -61,10 +61,22 @@ function audioControls(settings: AudioSettings, className = '') {
         <input type="range" min="0" max="100" step="5" value="${musicVolume}" data-audio-setting="musicVolume" aria-label="Volume da música ambiente"></label>
       <p class="audio-autoplay-note">O áudio começa após sua primeira interação.</p>
     </div>
+  </div>`;
+}
+
+export function audioMenu(settings: AudioSettings = defaultAudioSettings) {
+  return `<details class="audio-menu">
+    <summary aria-label="Abrir configurações de som" title="Som">
+      <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+        <path d="M3 9v6h4l5 4V5L7 9H3z"></path>
+        <path d="M16 9a5 5 0 0 1 0 6M18.5 6.5a8.5 8.5 0 0 1 0 11"></path>
+      </svg>
+    </summary>
+    ${audioControls(settings)}
   </details>`;
 }
 
-export function home(shift: Shift | null, showRanking: boolean, audio: AudioSettings = defaultAudioSettings) {
+export function home(shift: Shift | null, showRanking: boolean) {
   return main('home', `<section class="title-menu" aria-labelledby="game-title">
     <div class="brand">
       <span class="brand-orbit" aria-hidden="true"></span>
@@ -79,7 +91,6 @@ export function home(shift: Shift | null, showRanking: boolean, audio: AudioSett
         ${button('Tutorial', 'training', 'text-button')}
         <a class="text-button" href="?pagina=feedback">Feedback</a>
       </div>
-      ${audioControls(audio)}
     </nav>
   </section><div class="title-cabin" aria-hidden="true"><img src="${art('cabine')}" alt="" width="1254" height="1254" fetchpriority="high"></div>`);
 }
@@ -335,7 +346,7 @@ export function pauseMenu(ranked: boolean, paused: boolean, busy: boolean, messa
         <span class="pause-orb" aria-hidden="true">${icon}</span><span>${label}</span>
       </button>`).join('')}
     </div>
-    ${audioControls(audio, 'pause-audio-settings')}
+    ${audioMenu(audio)}
     <footer class="pause-links">
       ${!paused && !busy ? button('Tentar pausar', 'pause', 'text-button') : ''}
       ${ranked && message && !busy ? button('Sincronizar', 'sync-ranked', 'text-button') : ''}

@@ -7,7 +7,7 @@ import { mountTraining } from './training.ts';
 import { infiniteGeneration, missions, reasons, type Case, type DocumentKind, type Reason } from './cases.ts';
 import { approvedShift, availablePapers, compareFields, createShift, extendQueue, finishShift, initialCareer, nextCareer,
   queueForShift, readSave, recordDecision, rulesForShift, writeSave, type Career, type Decision, type Mode, type Shift, type Slot, type Verdict } from './game.ts';
-import { briefing, desk, escape, home, levels, pauseMenu, rankingAvatarCount, rankingAvatarDescription,
+import { audioMenu, briefing, desk, escape, home, levels, pauseMenu, rankingAvatarCount, rankingAvatarDescription,
   rankingAvatarOptions, rankingPortrait, rankingView, report, timeLabel, type Evidence, type Reference, type Screen } from './view.ts';
 
 import { avatarLabels, avatarOptions, defaultRankingAvatar, parseRankingAvatar, randomRankingAvatar, type RankingAvatar } from './ranking-avatar.ts';
@@ -363,9 +363,13 @@ function checkTime() {
 
 function paint(focus?: string) {
   audio.setScene(sceneForScreen(screen, pauseMenuOpen));
-  if (screen === 'training') return;
+  if (screen === 'training') {
+    if (!app.querySelector('.audio-menu')) app.insertAdjacentHTML('beforeend', audioMenu(audio.preferences));
+    return;
+  }
   if (screen === 'feedback') {
     if (!app.querySelector('.feedback-page')) mountFeedback(app);
+    if (!app.querySelector('.audio-menu')) app.insertAdjacentHTML('beforeend', audioMenu(audio.preferences));
     return;
   }
   if (stampDrag?.preview) clearStampDrag();
@@ -377,9 +381,11 @@ function paint(focus?: string) {
     : active?.id && app.contains(active) ? `#${CSS.escape(active.id)}` : undefined;
   const avatarScroll = app.querySelector('.avatar-scroll')?.scrollTop;
   const { shift, career } = save;
+  const pauseMenuVisible = screen === 'desk' && !!shift && !shift.end &&
+    (pauseMenuOpen || shift.pausedAt !== undefined);
   const candidate = currentCase();
   let content = '';
-  if (screen === 'home') content = home(shift, rankingAvailable, audio.preferences);
+  if (screen === 'home') content = home(shift, rankingAvailable);
   if (screen === 'ranking') content = rankingView({
     mode: rankingMode, canResumeTrial: !!rankedSession && !rankedSession.run.shift?.end,
     entries: rankingEntries, hasSession: !!rankedToken, online: rankingOnline, profileLoaded: !!rankedSession,
@@ -392,7 +398,7 @@ function paint(focus?: string) {
   if (screen === 'desk' && shift && candidate) content = desk({
     shift, candidate, total: queue.length, reference, noteCases: queue.slice(0, shift.decisions.length + 1), noteCaseId, selected, comparison, armed, stamped, reason, last,
   });
-  if (screen === 'desk' && shift && !shift.end && (pauseMenuOpen || shift.pausedAt !== undefined)) {
+  if (pauseMenuVisible && shift) {
     const pauseMessage = rankingMessage || (shift.pausedAt !== undefined && !storageAvailable
       ? 'Turno pausado. O navegador bloqueou o salvamento. Mantenha esta aba aberta para preservar o progresso.' : '');
     content += pauseMenu(isRanked(), shift.pausedAt !== undefined, rankingBusy, pauseMessage, audio.preferences);
@@ -406,7 +412,8 @@ function paint(focus?: string) {
       ? 'Tentar enviar de novo' : 'Sincronizar'}</button>` : '';
     content = content.replace('</main>', `<p class="ranking-notice" role="status">${escape(rankingMessage || 'Conectando ao ranking…')} ${retry}</p></main>`);
   }
-  app.innerHTML = content + (storageAvailable ? '' : '<p class="storage-notice" role="status">O navegador está bloqueando o salvamento deste turno.</p>');
+  app.innerHTML = content + (pauseMenuVisible ? '' : audioMenu(audio.preferences)) +
+    (storageAvailable ? '' : '<p class="storage-notice" role="status">O navegador está bloqueando o salvamento deste turno.</p>');
   const menu = app.querySelector<HTMLDialogElement>('#pause-menu');
   if (menu) {
     menu.addEventListener('cancel', event => {
@@ -693,6 +700,7 @@ function perform(action: string) {
         if (origin === 'desk') navigate(save.shift?.end ? 'report' : 'desk');
         else navigate(completed || origin === 'levels' ? 'levels' : 'home');
       }, origin === 'desk' ? 'Voltar ao turno' : 'Ver campanha', origin === 'desk' && shift?.pausedAt === undefined, audio);
+      app.insertAdjacentHTML('beforeend', audioMenu(audio.preferences));
       break;
     }
     case 'infinite':

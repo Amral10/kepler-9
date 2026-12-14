@@ -3,6 +3,9 @@ import { Buffer } from 'node:buffer';
 
 const sampleRate = 22_050;
 const output = new URL('../public/audio/', import.meta.url);
+const musicGain = 1.2;
+const loopFadeSeconds = 0.01;
+const loopFade = time => Math.min(1, (12 - time) / loopFadeSeconds);
 
 function envelope(t, duration, attack = 0.008, release = 0.08) {
   return Math.min(1, t / attack, (duration - t) / release);
@@ -49,64 +52,61 @@ const playNote = (time, frequency, start, duration, amplitude, shape = 'sine') =
   return wave * fade * amplitude;
 };
 
-function playSweep(time, start, duration, from, to, amplitude) {
-  const elapsed = time - start;
-  if (elapsed < 0 || elapsed > duration) return 0;
-  const frequencyChange = to - from;
-  const phase = 2 * Math.PI * (from * elapsed + frequencyChange * elapsed ** 2 / (2 * duration));
-  return Math.sin(phase) * envelope(elapsed, duration, 0.045, duration * 0.4) * amplitude;
-}
-
 const menuChords = [
-  [73.42, 110, 146.83, 220, 293.66],
-  [65.41, 98, 130.81, 196, 261.63],
-  [87.31, 130.81, 174.61, 220, 349.23],
-  [73.42, 110, 164.81, 220, 329.63],
+  [132, 165, 198, 247.5, 264],
+  [110, 132, 165, 198, 220],
+  [88, 132, 176, 220, 264],
+  [99, 148.5, 198, 220, 297],
 ];
 
-const menuMusic = tone(12, (time) => {
-  const section = Math.floor(time / 3);
-  const within = time % 3;
-  const chord = menuChords[section];
-  const edge = Math.min(1, within / 0.45, (3 - within) / 0.45);
-  const breathing = 0.8 + Math.sin(2 * Math.PI * time / 8) * 0.2;
+function chordPad(time, chord) {
   let value = 0;
-  for (let i = 0; i < chord.length; i++) {
-    value += Math.sin(2 * Math.PI * chord[i] * time) * (i < 2 ? 0.023 : 0.012) * edge * breathing;
-  }
-  const engineDrift = Math.sin(2 * Math.PI * 41.2 * time + Math.sin(2 * Math.PI * 0.08 * time) * 0.8);
-  value += engineDrift * 0.024 + Math.sin(2 * Math.PI * 82.4 * time) * 0.009;
-  value += playSweep(time, 1.15, 0.68, 920, 610, 0.035);
-  value += playSweep(time, 4.15, 0.68, 780, 520, 0.03);
-  value += playSweep(time, 7.15, 0.68, 1040, 690, 0.032);
-  value += playSweep(time, 10.15, 0.68, 880, 560, 0.03);
-  value += playNote(time, 587.33, 2.45, 0.4, 0.022);
-  value += playNote(time, 698.46, 5.45, 0.4, 0.02);
-  value += playNote(time, 523.25, 8.45, 0.4, 0.022);
-  value += playNote(time, 659.25, 11.45, 0.4, 0.02);
-  return value * Math.min(1, time / 0.45, (12 - time) / 0.45);
-});
+  for (let i = 0; i < chord.length; i++) value += Math.sin(2 * Math.PI * chord[i] * time) * (i === 0 ? 0.42 : 0.22);
+  return value;
+}
 
-const gameMusic = tone(12, (time) => {
-  const pulse = time % 1.5;
-  const beat = Math.exp(-pulse * 3.2);
-  const section = Math.floor(time / 3) % 4;
-  const bass = [82.41, 73.42, 87.31, 65.41][section];
-  const stationPulse = Math.exp(-pulse * 4.5);
-  let value = Math.sin(2 * Math.PI * bass * time) * 0.032;
-  value += Math.sin(2 * Math.PI * bass * 2 * time) * 0.012;
-  value += Math.sin(2 * Math.PI * [329.63, 293.66, 349.23, 261.63][section] * time) * 0.011;
-  value += Math.sin(2 * Math.PI * 130.81 * time) * beat * 0.014;
-  value += Math.sin(2 * Math.PI * 55 * time) * stationPulse * 0.022;
-  value += playSweep(time, 0.42, 0.42, 490, 760, 0.028);
-  value += playSweep(time, 3.42, 0.42, 610, 890, 0.026);
-  value += playSweep(time, 6.42, 0.42, 440, 720, 0.029);
-  value += playSweep(time, 9.42, 0.42, 540, 810, 0.026);
-  value += playNote(time, 523.25, 1.35, 0.28, 0.016);
-  value += playNote(time, 659.25, 4.35, 0.28, 0.015);
-  value += playNote(time, 587.33, 7.35, 0.28, 0.016);
-  value += playNote(time, 783.99, 10.35, 0.28, 0.014);
-  return value * Math.min(1, time / 0.5, (12 - time) / 0.5);
+function harmony(time, volume) {
+  const section = Math.floor(time / 3) % menuChords.length;
+  const position = time % 3;
+  const transition = Math.max(0, Math.min(1, (position - 2.55) / 0.45));
+  const current = chordPad(time, menuChords[section]);
+  const next = chordPad(time, menuChords[(section + 1) % menuChords.length]);
+  const breathing = 0.9 + Math.sin(2 * Math.PI * time / 12) * 0.1;
+  return (current * (1 - transition) + next * transition) * volume * breathing;
+}
+
+const menuMelody = [
+  [0.55, 330, 0.68], [1.35, 396, 0.62], [2.25, 330, 0.6],
+  [3.55, 297, 0.65], [4.4, 330, 0.6], [5.3, 396, 0.6],
+  [6.55, 264, 0.65], [7.4, 330, 0.6], [8.25, 396, 0.6],
+  [9.55, 330, 0.65], [10.35, 297, 0.6], [11.15, 198, 0.65],
+];
+
+const gameMelody = [
+  [0.8, 264, 0.65], [2.2, 330, 0.6],
+  [3.8, 247.5, 0.65], [5.2, 330, 0.6],
+  [6.8, 220, 0.65], [8.2, 330, 0.6],
+  [9.8, 220, 0.65], [11.2, 198, 0.65],
+];
+
+function playMelody(time, notes, volume) {
+  let value = 0;
+  for (const [start, frequency, duration] of notes) {
+    value += playNote(time, frequency, start, duration, volume);
+  }
+  return value;
+}
+
+const menuMusic = tone(12, time =>
+  (harmony(time, 0.036) + Math.sin(2 * Math.PI * 55 * time) * 0.014 +
+    Math.sin(2 * Math.PI * 110 * time) * 0.005 + playMelody(time, menuMelody, 0.023)) *
+    musicGain * loopFade(time));
+
+const gameMusic = tone(12, time => {
+  const beat = Math.floor(time / 1.5);
+  const pulse = playNote(time, beat % 2 ? 110 : 82.5, beat * 1.5, 0.42, 0.012);
+  return (harmony(time, 0.03) + Math.sin(2 * Math.PI * 55 * time) * 0.012 +
+    playMelody(time, gameMelody, 0.019) + pulse) * musicGain * loopFade(time);
 });
 
 const effect = (duration, notes, noise = 0) => tone(duration, (time, total) => {

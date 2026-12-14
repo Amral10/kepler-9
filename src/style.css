@@ -50,7 +50,7 @@ details > p, details > ul { margin-top: .55rem; }
   overflow: hidden;
   white-space: nowrap;
 }
-.skip-link { position: fixed; z-index: 2; inset: 1rem auto auto 1rem; background: var(--cream); color: var(--ink); padding: .75rem; }
+.skip-link { position: fixed; z-index: 30; inset: 1rem auto auto 1rem; background: var(--cream); color: var(--ink); padding: .75rem; }
 
 .primary, .secondary, .text-button {
   min-block-size: 44px;
@@ -147,21 +147,49 @@ details > p, details > ul { margin-top: .55rem; }
   font: 800 1rem/1.25 var(--title);
 }
 .home-links a:hover, .feedback-back:hover { text-decoration-thickness: 3px; }
-.audio-settings {
-  width: min(100%, 22rem);
+.audio-menu {
+  position: fixed;
+  z-index: 24;
+  top: max(.75rem, env(safe-area-inset-top));
+  left: max(.75rem, env(safe-area-inset-left));
+  width: 44px;
   color: var(--cream);
-  background: #1b2544e8;
+}
+.audio-menu > summary {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid #6f83b4;
+  border-radius: 50%;
+  color: var(--mint);
+  background: #1b2544ed;
+  box-shadow: 0 3px 8px #080d2280;
+  cursor: pointer;
+  list-style: none;
+}
+.audio-menu > summary::-webkit-details-marker { display: none; }
+.audio-menu > summary::marker { content: ""; }
+.audio-menu > summary:hover { background: #354876; }
+.audio-menu > summary svg { width: 1.4rem; height: 1.4rem; fill: currentColor; }
+.audio-menu > summary svg path + path { fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.8; }
+.audio-menu[open] > summary { border-color: var(--amber); background: #29385d; }
+.audio-menu-panel {
+  position: absolute;
+  top: calc(100% + .55rem);
+  left: 0;
+  width: min(19rem, calc(100vw - 1.5rem));
+  max-height: calc(100svh - 5rem);
+  overflow: auto;
+  padding: .8rem;
+  color: var(--cream);
+  background: #1b2544;
   border: 1px solid #6f83b4;
   border-radius: .7rem;
+  box-shadow: 0 8px 26px #080d22a8;
   text-align: start;
 }
-.audio-settings > summary {
-  min-height: 44px;
-  padding: .65rem .85rem;
-  color: var(--mint);
-  font: 800 .95rem/1.35 var(--title);
-}
-.audio-settings[open] > summary { border-bottom: 1px solid #6f83b4; }
+.audio-menu-title { margin: .1rem .7rem .45rem; color: var(--mint); font-size: 1.05rem; }
 .audio-settings-controls { display: grid; gap: .55rem; padding: .75rem; }
 .audio-toggle, .audio-slider > span {
   display: flex;
@@ -251,6 +279,7 @@ details > p, details > ul { margin-top: .55rem; }
 .feedback-entry-meta span { color: var(--mint); font-weight: 750; }
 .feedback-entry h2 { margin-top: .5rem; }
 .feedback-entry-message { margin-top: .6rem; white-space: pre-wrap; }
+.scene-page > .back, .scene-page > .feedback-back, .ranking-wrap > .back { margin-inline-start: 3.25rem; }
 .back { justify-self: start; align-self: start; }
 .level-map h1 { margin: clamp(.8rem, 3vh, 2rem) 0; }
 .level-grid {
@@ -328,6 +357,7 @@ details > p, details > ul { margin-top: .55rem; }
   flex-wrap: wrap;
   gap: .6rem 1.2rem;
   padding: .7rem clamp(.8rem, 3vw, 2.25rem);
+  padding-inline-start: 4rem;
   background: var(--ink);
   border-bottom: 3px solid var(--frame);
 }
@@ -1401,7 +1431,6 @@ dialog::backdrop { background: #10162dd9; }
   font-size: .83rem;
 }
 .pause-options button:hover:enabled { border-color: #6f83b4; background: #354876; }
-.pause-audio-settings { width: 100%; margin-top: .65rem; }
 .pause-orb {
   display: grid;
   place-items: center;
