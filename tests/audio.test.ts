@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { AudioController, defaultAudioSettings, readAudioSettings, sanitizeAudioSettings, sceneForScreen, writeAudioSettings,
   type AudioRuntime } from '../src/audio.ts';
 
@@ -142,4 +143,37 @@ test('turning effects off suppresses playback and repeated effects do not overla
   audio.play('paper-request');
   await settleAudio();
   assert.equal(context.sources.filter(source => !source.loop).length, 1);
+});
+
+test('galactic loops and stamp cues are valid, audible, unclipped WAV assets', async () => {
+  const inspect = async (name: string) => {
+    const data = await readFile(new URL(`../public/audio/${name}.wav`, import.meta.url));
+    assert.equal(data.toString('ascii', 0, 4), 'RIFF');
+    assert.equal(data.toString('ascii', 8, 12), 'WAVE');
+    assert.equal(data.readUInt16LE(20), 1);
+    assert.equal(data.readUInt16LE(22), 1);
+    assert.equal(data.readUInt32LE(24), 22_050);
+    assert.equal(data.readUInt16LE(34), 16);
+    assert.equal(data.readUInt32LE(40) + 44, data.length);
+
+    let peak = 0;
+    for (let offset = 44; offset < data.length; offset += 2) {
+      peak = Math.max(peak, Math.abs(data.readInt16LE(offset)));
+    }
+    assert(peak > 1_000 && peak < 20_000);
+    return { data, seconds: (data.length - 44) / 2 / 22_050 };
+  };
+
+  for (const name of ['menu-loop', 'game-loop']) {
+    const { data, seconds } = await inspect(name);
+    assert.equal(seconds, 12);
+    assert(Math.abs(data.readInt16LE(44)) < 100);
+    assert(Math.abs(data.readInt16LE(data.length - 2)) < 100);
+  }
+
+  const approved = await inspect('stamp-allow');
+  const denied = await inspect('stamp-deny');
+  assert.equal(approved.seconds, 0.72);
+  assert.equal(denied.seconds, 0.88);
+  assert.notDeepEqual(approved.data, denied.data);
 });
