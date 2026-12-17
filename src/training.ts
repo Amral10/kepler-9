@@ -2,6 +2,7 @@ import { formatDate, shiftDate } from './cases.ts';
 import { animateDeskArrival, animateDeskDeparture, canAnimateDesk } from './desk-motion.ts';
 import { compareFields, createShift, initialCareer, queueForShift, recordDecision, rulesForShift } from './game.ts';
 import { art, desk, type Evidence } from './view.ts';
+import type { AudioController } from './audio.ts';
 
 const newTrainingShift = () => createShift('campaign', 0, 0, 360, initialCareer(), 0);
 
@@ -56,7 +57,8 @@ const comparisonTargets: Record<string, string> = {
   'visa-expires': '[data-evidence="today"]',
 };
 
-export function mountTraining(app: HTMLElement, exit: (completed: boolean) => void, finishLabel: string, fromDesk: boolean) {
+export function mountTraining(app: HTMLElement, exit: (completed: boolean) => void, finishLabel: string, fromDesk: boolean,
+  audio: AudioController) {
   app.innerHTML = `<div class="training-tour">
     <div class="training-bench"></div>
     <div class="training-backdrop" aria-hidden="true"></div>
@@ -209,9 +211,11 @@ export function mountTraining(app: HTMLElement, exit: (completed: boolean) => vo
       showStep(index + direction);
       return;
     }
+    const switchedTraveler = step.second !== steps[index].second;
     const workspace = bench.querySelector<HTMLElement>('.inspection-workspace')!;
     if (!canAnimateDesk(workspace)) {
       showStep(index + direction);
+      if (switchedTraveler) audio.play('traveler-arrival');
       return;
     }
 
@@ -226,6 +230,7 @@ export function mountTraining(app: HTMLElement, exit: (completed: boolean) => vo
     dark.classList.remove('training-changing');
     showStep(index + direction);
     animateDeskArrival(bench);
+    if (switchedTraveler) audio.play('traveler-arrival');
     dark.animate([{ opacity: .5 }, { opacity: 1 }], { duration: 230, easing: 'ease-out' });
   }
 
@@ -234,6 +239,14 @@ export function mountTraining(app: HTMLElement, exit: (completed: boolean) => vo
     event.stopPropagation();
     const button = (event.target as Element).closest<HTMLButtonElement>('button');
     if (!button || button.disabled) return;
+    if (event.isTrusted) {
+      void audio.unlock();
+      const effect = button.matches('[data-open], [data-return]') ? 'paper'
+        : button.matches('[data-stamp-target]') ? 'stamp-allow'
+        : button.matches('[data-action="question"]') ? 'paper-request'
+        : button.matches('[data-action="submit-verdict"]') ? 'decision-correct' : 'ui-click';
+      audio.play(effect);
+    }
     switch (button.dataset.tour) {
       case 'skip': exit(false); return;
       case 'back': void move(-1); return;

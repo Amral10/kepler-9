@@ -35,6 +35,10 @@ A campanha tem três turnos de 6, 8 e 10 minutos. Para avançar, acerte pelo men
 
 O navegador guarda a campanha, as anotações e um turno ativo. Iniciar outro turno substitui o turno ativo após confirmação. O cronômetro segue ao voltar para o menu ou fechar a página. Em navegadores que bloqueiam armazenamento em arquivos locais, use a versão servida pelo Vite para gravar o progresso.
 
+## Áudio
+
+As trilhas ambientes e os efeitos originais ficam em `public/audio/`; não há serviços externos nem downloads durante o jogo. Música e efeitos são habilitados por padrão, mas só começam após uma interação do jogador, respeitando o bloqueio de reprodução automática dos navegadores. Abra **Som e música** no menu ou na pausa para silenciar tudo, ligar ou desligar cada categoria e ajustar seus volumes. As preferências ficam salvas separadamente do progresso. `npm run offline` incorpora os WAVs a `dist/jogar.html`; para regenerar os arquivos originais, execute `node scripts/generate-audio.mjs`.
+
 ## Código
 
 - `src/cases.ts` reúne personagens, papéis, regras e geração de filas.

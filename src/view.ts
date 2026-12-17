@@ -5,6 +5,7 @@ import { approvedShift, availablePapers, rulesForShift, type Career, type Decisi
 import { avatarLabels, avatarOptions, parseRankingAvatar, rankingPortraits, type RankingAvatar } from './ranking-avatar.ts';
 import { speedDuration } from './ranked-batch.ts';
 import type { RankingEntry, RankingMode, RankingProfile } from './ranking-types.ts';
+import { defaultAudioSettings, type AudioSettings } from './audio.ts';
 
 export type Screen = 'home' | 'levels' | 'briefing' | 'desk' | 'report' | 'ranking' | 'training' | 'feedback';
 export type Reference = 'rules' | 'notes';
@@ -45,12 +46,52 @@ const back = (action: string) => button('← Voltar', action, 'secondary back');
 export const timeLabel = (seconds: number) =>
   `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 
-export function home(shift: Shift | null, showRanking: boolean) {
+export function speakerIcon(muted: boolean) {
+  return `<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+    <path d="M3 9v6h4l5 4V5L7 9H3z"></path>
+    ${muted
+      ? '<path class="speaker-slash" d="m16 9 5 6m0-6-5 6"></path>'
+      : '<path class="speaker-wave" d="M16 9a5 5 0 0 1 0 6M18.5 6.5a8.5 8.5 0 0 1 0 11"></path>'}
+  </svg>`;
+}
+
+export function audioSettings(settings: AudioSettings, disabled = false) {
+  const musicVolume = Math.round(settings.musicVolume * 100);
+  const sfxVolume = Math.round(settings.sfxVolume * 100);
+  const musicMuted = settings.muted || !settings.musicEnabled;
+  const sfxMuted = settings.muted || !settings.sfxEnabled;
+  return `<section class="audio-settings" aria-labelledby="audio-settings-title">
+    <h3 id="audio-settings-title">Som e música</h3>
+    <div class="audio-settings-controls">
+      <div class="audio-setting-row">
+        <label class="audio-slider" for="music-volume"><span>Música <output data-audio-value="musicVolume">${musicVolume}%</output></span>
+          <input id="music-volume" type="range" min="0" max="100" step="1" value="${musicVolume}" data-audio-setting="musicVolume" aria-label="Volume da música"${disabled ? ' disabled' : ''}></label>
+        <button type="button" class="audio-mute-button${musicMuted ? ' is-muted' : ''}" data-audio-toggle="musicEnabled" aria-pressed="${musicMuted}" aria-label="${musicMuted ? 'Ativar música' : 'Silenciar música'}" title="${musicMuted ? 'Ativar música' : 'Silenciar música'}"${disabled ? ' disabled' : ''}>${speakerIcon(musicMuted)}</button>
+      </div>
+      <div class="audio-setting-row">
+        <label class="audio-slider" for="sfx-volume"><span>Efeitos <output data-audio-value="sfxVolume">${sfxVolume}%</output></span>
+          <input id="sfx-volume" type="range" min="0" max="100" step="1" value="${sfxVolume}" data-audio-setting="sfxVolume" aria-label="Volume dos efeitos sonoros"${disabled ? ' disabled' : ''}></label>
+        <button type="button" class="audio-mute-button${sfxMuted ? ' is-muted' : ''}" data-audio-toggle="sfxEnabled" aria-pressed="${sfxMuted}" aria-label="${sfxMuted ? 'Ativar efeitos sonoros' : 'Silenciar efeitos sonoros'}" title="${sfxMuted ? 'Ativar efeitos sonoros' : 'Silenciar efeitos sonoros'}"${disabled ? ' disabled' : ''}>${speakerIcon(sfxMuted)}</button>
+      </div>
+      <p class="audio-autoplay-note">O áudio começa após sua primeira interação.</p>
+    </div>
+  </section>`;
+}
+
+export function audioMenu(settings: AudioSettings = defaultAudioSettings, className = '') {
+  return `<details class="audio-menu${className ? ` ${className}` : ''}">
+    <summary aria-label="Abrir configurações de som" title="Som">${speakerIcon(settings.muted || !settings.musicEnabled)}</summary>
+    ${audioSettings(settings)}
+  </details>`;
+}
+
+export function home(shift: Shift | null, showRanking: boolean, audio: AudioSettings = defaultAudioSettings) {
   return main('home', `<section class="title-menu" aria-labelledby="game-title">
     <div class="brand">
       <span class="brand-orbit" aria-hidden="true"></span>
       <h1 id="game-title"><span>Alfândega</span> <strong>Kepler-9</strong></h1>
     </div>
+    ${audioMenu(audio, 'home-audio-menu')}
     <nav class="home-actions" aria-label="Menu principal">
       ${shift ? button(shift.end ? 'Ver relatório' : 'Retomar turno', 'resume', 'primary home-resume') : ''}
       <button class="home-mode" data-action="levels"><span><strong>Campanha</strong><small>Turnos com regras progressivas</small></span><span aria-hidden="true">→</span></button>
@@ -298,7 +339,7 @@ export function desk(vm: DeskView) {
   ${reasonDialog(vm.reason)}`);
 }
 
-export function pauseMenu(ranked: boolean, paused: boolean, busy: boolean, message: string) {
+export function pauseMenu(ranked: boolean, paused: boolean, busy: boolean, message: string, audio: AudioSettings = defaultAudioSettings) {
   const closeLabel = paused ? 'Continuar turno' : 'Fechar menu de pausa';
   return `<dialog class="pause-panel" id="pause-menu" aria-labelledby="pause-title">
     <header class="pause-heading">
@@ -315,6 +356,7 @@ export function pauseMenu(ranked: boolean, paused: boolean, busy: boolean, messa
         <span class="pause-orb" aria-hidden="true">${icon}</span><span>${label}</span>
       </button>`).join('')}
     </div>
+    ${audioSettings(audio, busy || (ranked && !paused))}
     <footer class="pause-links">
       ${!paused && !busy ? button('Tentar pausar', 'pause', 'text-button') : ''}
       ${ranked && message && !busy ? button('Sincronizar', 'sync-ranked', 'text-button') : ''}

@@ -9,17 +9,24 @@ if (!scriptTag || !styleTag || !iconTag) throw new Error('O build precisa inclui
 
 const styleUrl = new URL(styleTag[1], output);
 const artDir = new URL('arte/', output);
-const [bundle, css, icon, files] = await Promise.all([
+const audioDir = new URL('audio/', output);
+const [bundle, css, icon, files, audioFiles] = await Promise.all([
   readFile(new URL(scriptTag[1], output), 'utf8'),
   readFile(styleUrl, 'utf8'),
   readFile(new URL(iconTag[1], output)),
   readdir(artDir),
+  readdir(audioDir),
 ]);
 const artEntries = await Promise.all(files.filter(filename => filename.endsWith('.webp')).map(async filename => {
   const bytes = await readFile(new URL(filename, artDir));
   return [filename.slice(0, -5), `data:image/webp;base64,${bytes.toString('base64')}`];
 }));
 const art = Object.fromEntries(artEntries);
+const audioEntries = await Promise.all(audioFiles.filter(filename => filename.endsWith('.wav')).map(async filename => {
+  const bytes = await readFile(new URL(filename, audioDir));
+  return [filename.slice(0, -4), `data:audio/wav;base64,${bytes.toString('base64')}`];
+}));
+const audio = Object.fromEntries(audioEntries);
 const inlineCss = css.replace(/url\((?:"([^"]+)"|'([^']+)'|([^\s)]+))\)/g, (match, quoted, singleQuoted, unquoted) => {
   const path = quoted ?? singleQuoted ?? unquoted;
   if (path.startsWith('data:') || path.startsWith('#')) return match;
@@ -37,5 +44,6 @@ const offline = markup
   .replace(styleTag[0], () => `<style>\n${inlineCss}\n</style>`)
   .replace(iconTag[0], () => `<link rel="icon" href="data:image/svg+xml;base64,${icon.toString('base64')}" type="image/svg+xml">`)
   .replace('</body>', () => `<script id="offline-art" type="application/json">${JSON.stringify(art)}</script>
+    <script id="offline-audio" type="application/json">${JSON.stringify(audio)}</script>
     <script>\n${bundle.replace(/<\/script/gi, '<\\/script')}\n</script>\n</body>`);
 await writeFile(new URL('jogar.html', output), offline);
