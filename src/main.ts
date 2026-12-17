@@ -7,7 +7,7 @@ import { mountTraining } from './training.ts';
 import { infiniteGeneration, missions, reasons, type Case, type DocumentKind, type Reason } from './cases.ts';
 import { approvedShift, availablePapers, compareFields, createShift, extendQueue, finishShift, initialCareer, nextCareer,
   queueForShift, readSave, recordDecision, rulesForShift, writeSave, type Career, type Decision, type Mode, type Shift, type Slot, type Verdict } from './game.ts';
-import { audioMenu, briefing, desk, escape, home, levels, pauseMenu, rankingAvatarCount, rankingAvatarDescription,
+import { audioMenu, briefing, desk, escape, home, levels, pauseMenu, rankingAvatarCount, rankingAvatarDescription, speakerIcon,
   rankingAvatarOptions, rankingPortrait, rankingView, report, timeLabel, type Evidence, type Reference, type Screen } from './view.ts';
 
 import { avatarLabels, avatarOptions, defaultRankingAvatar, parseRankingAvatar, randomRankingAvatar, type RankingAvatar } from './ranking-avatar.ts';
@@ -385,7 +385,7 @@ function paint(focus?: string) {
     (pauseMenuOpen || shift.pausedAt !== undefined);
   const candidate = currentCase();
   let content = '';
-  if (screen === 'home') content = home(shift, rankingAvailable);
+  if (screen === 'home') content = home(shift, rankingAvailable, audio.preferences);
   if (screen === 'ranking') content = rankingView({
     mode: rankingMode, canResumeTrial: !!rankedSession && !rankedSession.run.shift?.end,
     entries: rankingEntries, hasSession: !!rankedToken, online: rankingOnline, profileLoaded: !!rankedSession,
@@ -412,7 +412,8 @@ function paint(focus?: string) {
       ? 'Tentar enviar de novo' : 'Sincronizar'}</button>` : '';
     content = content.replace('</main>', `<p class="ranking-notice" role="status">${escape(rankingMessage || 'Conectando ao ranking…')} ${retry}</p></main>`);
   }
-  app.innerHTML = content + (pauseMenuVisible ? '' : audioMenu(audio.preferences)) +
+  const floatingAudioMenu = screen === 'home' || screen === 'desk' ? '' : audioMenu(audio.preferences);
+  app.innerHTML = content + floatingAudioMenu +
     (storageAvailable ? '' : '<p class="storage-notice" role="status">O navegador está bloqueando o salvamento deste turno.</p>');
   const menu = app.querySelector<HTMLDialogElement>('#pause-menu');
   if (menu) {
@@ -866,9 +867,20 @@ app.addEventListener('click', event => {
   if (event.isTrusted && !['submit-verdict', 'apply-stamp', 'question', 'begin', 'resume'].includes(control.dataset.action ?? '')) {
     audio.play(control.matches('[data-open], [data-return]') ? 'paper' : 'ui-click');
   }
-  const { action, avatarCategory, avatarPiece, open, stamp, reason: choice, evidence, reference: destination, return: paper } = control.dataset;
+  const { action, audioToggle, avatarCategory, avatarPiece, open, stamp, reason: choice, evidence, reference: destination, return: paper } = control.dataset;
   if (action === 'apply-stamp') {
     if (event.detail === 0 && armed) applyStamp(armed);
+  } else if (audioToggle === 'musicEnabled' || audioToggle === 'sfxEnabled') {
+    const settings = audio.preferences;
+    if (settings.muted) audio.update({ muted: false, [audioToggle]: true });
+    else audio.update({ [audioToggle]: !settings[audioToggle] });
+    const muted = audio.preferences.muted || !audio.preferences[audioToggle];
+    control.classList.toggle('is-muted', muted);
+    control.setAttribute('aria-pressed', String(muted));
+    const label = `${muted ? 'Ativar' : 'Silenciar'} ${audioToggle === 'musicEnabled' ? 'música' : 'efeitos sonoros'}`;
+    control.setAttribute('aria-label', label);
+    control.title = label;
+    control.innerHTML = speakerIcon(muted);
   } else if (action) perform(action);
   else if (avatarCategory && Object.hasOwn(avatarLabels, avatarCategory)) selectAvatarCategory(avatarCategory as keyof RankingAvatar);
   else if (avatarPiece !== undefined && avatarOptions[rankingCategory].some(({ id }) => id === avatarPiece)) {

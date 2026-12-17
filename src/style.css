@@ -155,6 +155,7 @@ details > p, details > ul { margin-top: .55rem; }
   width: 44px;
   color: var(--cream);
 }
+.home-audio-menu { left: max(.75rem, env(safe-area-inset-left)); right: auto; }
 .audio-menu > summary {
   display: grid;
   place-items: center;
@@ -172,37 +173,65 @@ details > p, details > ul { margin-top: .55rem; }
 .audio-menu > summary::marker { content: ""; }
 .audio-menu > summary:hover { background: #354876; }
 .audio-menu > summary svg { width: 1.4rem; height: 1.4rem; fill: currentColor; }
-.audio-menu > summary svg path + path { fill: none; stroke: currentColor; stroke-linecap: round; stroke-width: 1.8; }
+.audio-menu > summary .speaker-wave, .audio-menu > summary .speaker-slash,
+.audio-mute-button .speaker-wave, .audio-mute-button .speaker-slash {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 1.8;
+}
 .audio-menu[open] > summary { border-color: var(--amber); background: #29385d; }
-.audio-menu-panel {
+.audio-settings {
+  display: grid;
+  gap: .55rem;
+  width: 100%;
+  padding: .8rem;
+  color: var(--cream);
+  background: #1b2544ed;
+  border: 1px solid #6f83b4;
+  border-radius: .7rem;
+  text-align: start;
+}
+.audio-menu > .audio-settings {
   position: absolute;
   top: calc(100% + .55rem);
   left: 0;
   width: min(19rem, calc(100vw - 1.5rem));
   max-height: calc(100svh - 5rem);
   overflow: auto;
-  padding: .8rem;
-  color: var(--cream);
-  background: #1b2544;
-  border: 1px solid #6f83b4;
-  border-radius: .7rem;
   box-shadow: 0 8px 26px #080d22a8;
-  text-align: start;
 }
-.audio-menu-title { margin: .1rem .7rem .45rem; color: var(--mint); font-size: 1.05rem; }
-.audio-settings-controls { display: grid; gap: .55rem; padding: .75rem; }
-.audio-toggle, .audio-slider > span {
+.home-audio-menu > .audio-settings { right: auto; left: 0; background: var(--ink); }
+.audio-settings h3 { color: var(--mint); font-size: 1rem; }
+.audio-settings-controls { display: grid; gap: .6rem; }
+.audio-setting-row { display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: center; gap: .55rem; }
+.audio-slider { display: grid; gap: .1rem; min-width: 0; }
+.audio-slider > span {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: .8rem;
+  gap: .4rem;
   font-size: .82rem;
 }
-.audio-toggle input { width: 1.15rem; height: 1.15rem; accent-color: var(--mint); }
-.audio-slider { display: grid; gap: .15rem; }
 .audio-slider output { color: var(--mint); font-variant-numeric: tabular-nums; }
 .audio-slider input { width: 100%; accent-color: var(--amber); }
+.audio-mute-button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: .55rem;
+  border: 1px solid #6f83b4;
+  border-radius: .55rem;
+  color: var(--mint);
+  background: #263253;
+}
+.audio-mute-button:hover:enabled { background: #354876; }
+.audio-mute-button.is-muted { color: #ffb6bb; border-color: #b87184; background: #442b43; }
+.audio-mute-button:disabled { cursor: default; opacity: .58; }
+.audio-mute-button svg { width: 100%; height: 100%; fill: currentColor; }
 .audio-autoplay-note { color: var(--muted); font-size: .72rem; }
+.pause-panel .audio-settings { margin-top: .75rem; text-align: start; }
 .title-cabin {
   overflow: hidden;
   width: min(100%, 39rem);
